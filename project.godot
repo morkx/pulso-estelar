@@ -1,0 +1,37 @@
+; Engine configuration file.
+; PULSO ESTELAR — shoot 'em up pixel art (Godot 4.3+)
+
+config_version=5
+
+[application]
+
+config/name="Pulso Estelar"
+config/description="Matamarcianos pixel art con niveles horizontales y verticales, inspirado en Life Force, Alpha Mission y Terra Force."
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.3")
+
+[autoload]
+
+GameInput="*res://scripts/game_input.gd"
+Juice="*res://scripts/juice.gd"
+Sfx="*res://scripts/sfx.gd"
+
+[display]
+
+window/size/viewport_width=320
+window/size/viewport_height=240
+window/size/window_width_override=960
+window/size/window_height_override=720
+window/stretch/mode="viewport"
+window/stretch/scale_mode="integer"
+
+[gui]
+
+theme/default_font_antialiasing=0
+
+[rendering]
+
+textures/canvas_textures/default_texture_filter=0
+2d/snap/snap_2d_transforms_to_pixel=true
+2d/snap/snap_2d_vertices_to_pixel=true
+environment/defaults/default_clear_color=Color(0.101961, 0.109804, 0.172549, 1)

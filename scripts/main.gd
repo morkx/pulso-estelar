@@ -1,0 +1,1015 @@
+extends Node2D
+## PULSO ESTELAR — controlador principal.
+## Niveles (horizontales y verticales), oleadas, colisiones, puntaje, cadena de
+## combos, power-ups y la "receta de satisfacción" al matar enemigos:
+##   destello blanco → hitstop → explosión en capas → temblor → sonido con tono
+##   que sube con la cadena → chisporroteo ASMR → puntaje que hace "pop"
+
+const W := 320.0
+const H := 240.0
+const PLAY_BOTTOM := 222.0   # debajo va la barra de power-ups
+## OPTION ya no está en la barra: se rescata destruyendo transportes.
+const POWER_SLOTS := ["SPEED", "MISSILE", "RIPPLE", "LASER", "FORCE"]
+const EXTRA_LIFE_EVERY := 50000
+
+const Player := preload("res://scripts/player.gd")
+const Enemy := preload("res://scripts/enemy.gd")
+const Bullet := preload("res://scripts/bullet.gd")
+const Explosion := preload("res://scripts/explosion.gd")
+const Pickup := preload("res://scripts/pickup.gd")
+const ScorePopup := preload("res://scripts/score_popup.gd")
+const Background := preload("res://scripts/background.gd")
+const Hud := preload("res://scripts/hud.gd")
+const LevelGen := preload("res://scripts/level_gen.gd")
+const SaveData := preload("res://scripts/save_data.gd")
+const SpriteGen := preload("res://scripts/sprite_gen.gd")
+
+## 0 = semilla aleatoria en cada partida. Poné un número para repetir siempre el mismo juego.
+const FIXED_SEED := 0
+
+# capas de dibujo (de atrás hacia adelante)
+var bg: Node2D
+var world: Node2D
+var layer_enemies: Node2D
+var layer_pickups: Node2D
+var layer_pbullets: Node2D
+var layer_fx: Node2D
+var layer_player: Node2D
+var layer_ebullets: Node2D
+var camera: Camera2D
+var hud: Node2D
+
+var player
+var boss = null
+var enemies: Array = []
+var pbullets: Array = []
+var ebullets: Array = []
+var pickups: Array = []
+
+var level: Dictionary = {}
+var run_seed := 1
+var enemy_textures := {}
+var models: Array = []       # las 3 naves elegibles
+var select_idx := 1
+var select_t := 0.0
+var select_phase := "faction"      # faction | ship
+var faction_keys: Array = []
+var faction_idx := 0
+var faction_icons := {}
+var level_idx := 0
+var loop := 0                # vueltas completas al juego (sube la dificultad)
+var level_token := 0         # invalida corrutinas de un nivel anterior
+var level_time := 0.0
+var event_i := 0
+var fwd := Vector2.UP        # dirección de disparo del jugador
+var side := Vector2.RIGHT
+var scroll_speed := 40.0
+var state := "play"          # play | boss_warning | boss | boss_dead | clear | gameover
+
+var score := 0
+var shown_score := 0.0
+var next_extra_life := EXTRA_LIFE_EVERY
+var lives := 3
+var chain := 0
+var chain_timer := 0.0
+var power_cursor := -1
+var gem_pitch := 1.0
+var gem_timer := 0.0
+var can_restart := false
+
+# ranking y desbloqueos
+var save_d: Dictionary = {}
+var entry_letters: Array = [0, 0, 0]
+var entry_pos := 0
+var new_rank := -1
+var new_unlocks: Array = []
+var show_ranking := false
+var magnet_radius := 56.0
+var chain_bonus := 0
+
+var squads := {}
+var _squad_counter := 0
+
+
+# ============================================================================ setup
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	randomize()
+	save_d = SaveData.load_data()
+
+	bg = Background.new()
+	bg.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(bg)
+
+	world = Node2D.new()
+	world.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(world)
+	layer_enemies = _layer()
+	layer_pickups = _layer()
+	layer_pbullets = _layer()
+	layer_fx = _layer()
+	layer_player = _layer()
+	layer_ebullets = _layer()   # arriba de todo: las balas enemigas SIEMPRE se tienen que ver
+
+	camera = Camera2D.new()
+	camera.position = Vector2(W, H) * 0.5
+	add_child(camera)
+	camera.make_current()
+	Juice.camera = camera
+
+	var hud_layer := CanvasLayer.new()
+	hud_layer.layer = 5
+	add_child(hud_layer)
+	hud = Hud.new()
+	hud.game = self
+	hud_layer.add_child(hud)
+
+	var flash_layer := CanvasLayer.new()
+	flash_layer.layer = 10
+	add_child(flash_layer)
+	var rect := ColorRect.new()
+	rect.color = Color(1, 1, 1, 0)
+	rect.size = Vector2(W, H)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flash_layer.add_child(rect)
+	Juice.flash_rect = rect
+
+	player = Player.new()
+	player.game = self
+	layer_player.add_child(player)
+
+	new_game()
+
+
+func _layer() -> Node2D:
+	var n := Node2D.new()
+	world.add_child(n)
+	return n
+
+
+func new_game() -> void:
+	Juice.reset()
+	score = 0
+	shown_score = 0.0
+	next_extra_life = EXTRA_LIFE_EVERY
+	lives = 3
+	chain = 0
+	power_cursor = -1
+	loop = 0
+	can_restart = false
+	run_seed = FIXED_SEED if FIXED_SEED != 0 else randi_range(1, 99999)
+	_open_select()
+
+
+# ===================================================================== ranking
+func _finish_run() -> void:
+	new_rank = -1
+	new_unlocks = []
+	select_t = 0.0
+	if SaveData.qualifies(save_d, score):
+		state = "name_entry"
+		var last: String = save_d.get("last_name", "AAA")
+		for i in 3:
+			var ch := last.substr(i, 1) if i < last.length() else "A"
+			entry_letters[i] = maxi(0, SaveData.NAME_CHARS.find(ch))
+		entry_pos = 0
+		Sfx.play("stage_clear", -3.0, 1.0, 0.0)
+	else:
+		state = "ranking"
+
+
+func entry_name() -> String:
+	var s := ""
+	for i in 3:
+		s += SaveData.NAME_CHARS[int(entry_letters[i])]
+	return s
+
+
+func _update_name_entry(delta: float) -> void:
+	select_t += delta
+	if select_t < 0.4:
+		return
+	var n := SaveData.NAME_CHARS.length()
+	if Input.is_action_just_pressed("move_up"):
+		entry_letters[entry_pos] = (int(entry_letters[entry_pos]) + 1) % n
+		Sfx.play("select", -8.0, 1.2, 0.0)
+	elif Input.is_action_just_pressed("move_down"):
+		entry_letters[entry_pos] = (int(entry_letters[entry_pos]) + n - 1) % n
+		Sfx.play("select", -8.0, 1.0, 0.0)
+	elif Input.is_action_just_pressed("move_left"):
+		entry_pos = maxi(0, entry_pos - 1)
+	elif Input.is_action_just_pressed("move_right"):
+		entry_pos = mini(2, entry_pos + 1)
+	elif Input.is_action_just_pressed("fire"):
+		if entry_pos < 2:
+			entry_pos += 1
+			Sfx.play("capsule", -8.0, 1.0, 0.0)
+			return
+		var fk: String = player.model.get("faction_key", "dominio")
+		var entry := {
+			"name": entry_name(), "score": score,
+			"faction": SpriteGen.FACTIONS[fk]["short"], "sector": level_idx + 1,
+		}
+		var res: Array = SaveData.add_entry(save_d, entry)
+		new_rank = res[0]
+		new_unlocks = res[1]
+		state = "ranking"
+		select_t = 0.0
+		Sfx.play("powerup", -2.0, 1.0, 0.0)
+		Juice.flash(Color(1, 1, 1, 0.4), 0.2)
+
+
+# ===================================================================== selección: facción → nave
+func _open_select() -> void:
+	level_token += 1
+	state = "select"
+	select_phase = "faction"
+	_clear_entities()
+	player.alive = false
+	player.visible = false
+	faction_keys = SpriteGen.FACTIONS.keys()
+	faction_icons.clear()
+	for fk in faction_keys:
+		faction_icons[fk] = SpriteGen.faction_icon(run_seed, fk)
+	faction_idx = clampi(faction_idx, 0, faction_keys.size() - 1)
+	show_ranking = false
+	select_t = 0.0
+	var menu_bg: Dictionary = LevelGen.THEMES[2].duplicate()
+	menu_bg["seed"] = run_seed
+	fwd = Vector2.UP
+	side = Vector2.RIGHT
+	bg.setup(menu_bg, fwd)
+	RenderingServer.set_default_clear_color(Color("0e0f1a"))
+	hud.banner("", 0.0)
+
+
+func chosen_faction() -> String:
+	return faction_keys[faction_idx]
+
+
+func _update_select(delta: float) -> void:
+	select_t += delta
+	if select_t < 0.3:
+		return   # evita que el disparo de "reintentar" confirme sin querer
+	if select_phase == "faction":
+		if show_ranking and not (Input.is_action_just_pressed("power") or Input.is_action_just_pressed("fire")):
+			return
+		var n := faction_keys.size()
+		var moved := false
+		if Input.is_action_just_pressed("move_left"):
+			faction_idx = (faction_idx + n - 1) % n
+			moved = true
+		elif Input.is_action_just_pressed("move_right"):
+			faction_idx = (faction_idx + 1) % n
+			moved = true
+		elif Input.is_action_just_pressed("move_up") or Input.is_action_just_pressed("move_down"):
+			faction_idx = (faction_idx + 4) % n
+			moved = true
+		elif Input.is_action_just_pressed("power"):
+			show_ranking = not show_ranking
+			Sfx.play("select", -6.0, 1.2, 0.0)
+			return
+		elif Input.is_action_just_pressed("fire"):
+			if show_ranking:
+				show_ranking = false
+				return
+			select_phase = "ship"
+			select_idx = 1
+			models = SpriteGen.player_models(run_seed, chosen_faction())
+			Sfx.play("capsule", -3.0, 1.0, 0.0)
+			Juice.flash(Color(1, 1, 1, 0.3), 0.15)
+			select_t = 0.15
+		if moved:
+			Sfx.play("select", -6.0, 1.0, 0.0)
+			hud.pop_meter()
+		return
+
+	# fase "ship"
+	if Input.is_action_just_pressed("move_left"):
+		select_idx = (select_idx + 2) % 3
+		Sfx.play("select", -6.0, 1.0, 0.0)
+		hud.pop_meter()
+	elif Input.is_action_just_pressed("move_right"):
+		select_idx = (select_idx + 1) % 3
+		Sfx.play("select", -6.0, 1.0, 0.0)
+		hud.pop_meter()
+	elif Input.is_action_just_pressed("pause"):
+		select_phase = "faction"   # volver a elegir facción
+		Sfx.play("select", -6.0, 0.7, 0.0)
+	elif Input.is_action_just_pressed("power"):
+		run_seed = randi_range(1, 99999)   # otras 3 naves de la misma facción
+		models = SpriteGen.player_models(run_seed, chosen_faction())
+		Sfx.play("capsule", -4.0, 0.8, 0.0)
+		Juice.flash(Color(0.45, 0.94, 0.97, 0.25), 0.15)
+	elif Input.is_action_just_pressed("fire"):
+		var m: Dictionary = models[select_idx].duplicate(true)
+		if SaveData.is_unlocked(save_d, "LEYENDA"):
+			_add_bonus_perk(m)
+		player.set_model(m)
+		lives = maxi(1, 3 + int(player.fmods.get("lives", 0)))
+		_apply_unlocks()
+		Sfx.play("powerup", -2.0, 1.0, 0.0)
+		Juice.flash(Color(1, 1, 1, 0.5), 0.25)
+		Juice.shake(0.3)
+		start_level(0)
+		player.respawn(player.position)
+
+
+## Beneficios desbloqueados por récords anteriores (se aplican al iniciar la partida).
+func _apply_unlocks() -> void:
+	if SaveData.is_unlocked(save_d, "VETERANO"):
+		lives += 1
+	if SaveData.is_unlocked(save_d, "AS"):
+		player.fmods["shield_bonus"] = float(player.fmods.get("shield_bonus", 0.0)) + 1.0
+	magnet_radius = 110.0 if SaveData.is_unlocked(save_d, "IMÁN") else 56.0
+	chain_bonus = 1 if SaveData.is_unlocked(save_d, "ÉLITE") else 0
+
+
+func _add_bonus_perk(m: Dictionary) -> void:
+	var fk: String = m["faction_key"]
+	var banned: Array = SpriteGen.FACTIONS[fk]["player"]["mods"].get("banned", [])
+	var perks: Array = m["perks"]
+	var have := []
+	for p in perks:
+		have.append(p[0])
+	var pool := []
+	for sl in SpriteGen.SLOTS:
+		if banned.has(sl) or have.has(sl):
+			continue
+		if (sl == "RIPPLE" and have.has("LASER")) or (sl == "LASER" and have.has("RIPPLE")):
+			continue
+		pool.append(sl)
+	if not pool.is_empty():
+		perks.append([pool[randi() % pool.size()], 1])
+	m["perks"] = perks
+
+
+func start_level(i: int) -> void:
+	level_token += 1
+	level_idx = i
+	var n_levels := LevelGen.count()
+	loop = i / n_levels
+	var rf: Array = SpriteGen.run_factions(run_seed + loop * 1000)
+	var mine: String = player.model.get("faction_key", "")
+	rf = rf.filter(func(k): return k != mine)   # tu facción nunca es enemiga
+	level = LevelGen.generate(i % n_levels, run_seed * 10 + i, loop, rf)
+	enemy_textures = SpriteGen.make_set(level)
+	if level["dir"] == "h":
+		fwd = Vector2.RIGHT
+		side = Vector2.DOWN
+	else:
+		fwd = Vector2.UP
+		side = Vector2.RIGHT
+	scroll_speed = level["scroll"]
+	_clear_entities()
+	bg.setup(level, fwd)
+	RenderingServer.set_default_clear_color(Color(level.get("bg_color", "1a1c2c")))
+	player.set_forward(fwd)
+	player.position = lane_point(0.5, along_len() - 40.0)
+	level_time = -3.0
+	event_i = 0
+	state = "play"
+	boss = null
+	squads.clear()
+	var title: String = level["name"]
+	if loop > 0:
+		title += "  (VUELTA %d)" % (loop + 1)
+	var fk: String = level.get("faction", "dominio")
+	var fname: String = "TODAS LAS FLOTAS" if fk == "mixta" else "FLOTA " + str(SpriteGen.FACTIONS[fk]["name"])
+	hud.banner(title, 2.8, false, "%s  ·  SEMILLA %d" % [fname, run_seed])
+
+
+func _clear_entities() -> void:
+	for arr in [enemies, pbullets, ebullets, pickups]:
+		for n in arr:
+			if is_instance_valid(n):
+				n.queue_free()
+		arr.clear()
+	for fx in layer_fx.get_children():
+		fx.queue_free()
+
+
+# ===================================================================== geometría
+## Largo del eje de avance y del eje lateral del área de juego.
+func along_len() -> float:
+	return W if fwd.x != 0.0 else PLAY_BOTTOM
+
+
+func lat_len() -> float:
+	return PLAY_BOTTOM if fwd.x != 0.0 else W
+
+
+func play_center() -> Vector2:
+	return Vector2(W * 0.5, PLAY_BOTTOM * 0.5)
+
+
+## Punto en el carril `lat` (0..1) a `depth` píxeles del borde por donde entran
+## los enemigos (depth negativo = fuera de pantalla).
+func lane_point(lat: float, depth: float) -> Vector2:
+	return play_center() + fwd * (along_len() * 0.5 - depth) + side * (lat - 0.5) * lat_len()
+
+
+func depth_of(p: Vector2) -> float:
+	return along_len() * 0.5 - (p - play_center()).dot(fwd)
+
+
+## true en sectores horizontales: las naves se dibujan de perfil.
+func side_view() -> bool:
+	return fwd.x != 0.0
+
+
+## Coordenada lateral (y en sectores horizontales, x en verticales), la misma que usan las paredes.
+func lat_of(p: Vector2) -> float:
+	return p.dot(side)
+
+
+func with_lat(p: Vector2, lat: float) -> Vector2:
+	return p - side * p.dot(side) + side * lat
+
+
+func on_screen(p: Vector2, margin: float) -> bool:
+	return p.x > -margin and p.y > -margin and p.x < W + margin and p.y < H + margin
+
+
+func slot_name(i: int) -> String:
+	return POWER_SLOTS[i]
+
+
+func multiplier() -> int:
+	return 1 + chain / 5 + chain_bonus
+
+
+func nearest_enemy(p: Vector2):
+	var best = null
+	var best_d := INF
+	for e in enemies:
+		if not is_instance_valid(e) or e.dead or not e.active:
+			continue
+		var d: float = p.distance_squared_to(e.position)
+		if d < best_d:
+			best_d = d
+			best = e
+	return best
+
+
+# ===================================================================== bucle
+func _process(delta: float) -> void:
+	if state == "select":
+		_update_select(delta)
+		return
+	if Input.is_action_just_pressed("pause") and not (state in ["gameover", "name_entry", "ranking"]):
+		get_tree().paused = not get_tree().paused
+		Sfx.play("select", -6.0, 0.8)
+	if get_tree().paused:
+		return
+
+	if state == "name_entry":
+		_update_name_entry(delta)
+		return
+	if state == "ranking":
+		select_t += delta
+		if select_t > 0.8 and Input.is_action_just_pressed("fire"):
+			new_game()
+		return
+
+	_update_level(delta)
+
+	if Input.is_action_just_pressed("power") and player.alive:
+		_activate_power()
+
+	_cleanup()      # primero: sacar de las listas lo que ya fue liberado
+	_collisions()
+
+	if chain_timer > 0.0:
+		chain_timer -= delta
+		if chain_timer <= 0.0:
+			chain = 0
+	if gem_timer > 0.0:
+		gem_timer -= delta
+		if gem_timer <= 0.0:
+			gem_pitch = 1.0
+
+	# contador de puntaje "rodante"
+	shown_score = minf(float(score), shown_score + maxf(30.0, (score - shown_score) * 8.0) * delta)
+
+
+func _update_level(delta: float) -> void:
+	if state != "play" and state != "boss":
+		return
+	level_time += delta
+	var events: Array = level["events"]
+	while event_i < events.size() and float(events[event_i][0]) <= level_time:
+		_run_event(events[event_i])
+		event_i += 1
+
+
+func _run_event(ev: Array) -> void:
+	var type: String = ev[1]
+	var d: Dictionary = ev[2] if ev.size() > 2 else {}
+	match type:
+		"squad":
+			_spawn_squad(d)
+		"line":
+			var count: int = d.get("count", 5)
+			var sid := _new_squad(count, d.get("capsule", false))
+			var a: float = d.get("from", 0.15)
+			var b: float = d.get("to", 0.85)
+			for i in count:
+				_spawn_def(d, lerpf(a, b, float(i) / maxf(1.0, count - 1.0)), sid, false)
+		"single":
+			_spawn_def(d, float(d.get("lat", 0.5)), -1, d.get("capsule", false))
+		"wallunit":
+			_spawn_wall_unit(d)
+		"boss":
+			_start_boss()
+		"text":
+			hud.banner(d.get("text", ""), d.get("time", 2.0), d.get("alert", false))
+
+
+## Torreta o tanque que aparece pegado a la pared (arriba/izquierda = edge 0, abajo/derecha = 1).
+func _spawn_wall_unit(d: Dictionary) -> void:
+	if not bg.has_walls:
+		return
+	var e: int = d.get("edge", 1)
+	var pos := lane_point(0.5, -14.0)
+	var lim: Vector2 = bg.lateral_limits(pos)
+	pos = with_lat(pos, lim.x if e == 0 else lim.y)
+	var params := {"edge": e, "drive": float(d.get("drive", 0.0)), "hp_mul": 1.0 + loop * 0.5}
+	spawn_enemy(d["kind"], "wall", pos, params, -1, false)
+
+
+func _new_squad(count: int, capsule: bool) -> int:
+	_squad_counter += 1
+	squads[_squad_counter] = {"left": count, "escaped": false, "capsule": capsule}
+	return _squad_counter
+
+
+func _spawn_squad(d: Dictionary) -> void:
+	var tok := level_token
+	var count: int = d.get("count", 5)
+	var sid := _new_squad(count, d.get("capsule", false))
+	var gap: float = d.get("gap", 0.25)
+	for i in count:
+		if tok != level_token or state == "gameover":
+			return
+		_spawn_def(d, float(d.get("lat", 0.5)), sid, false)
+		await get_tree().create_timer(gap, false).timeout
+
+
+func _spawn_def(d: Dictionary, lat: float, sid: int, capsule: bool) -> void:
+	var params: Dictionary = d.get("params", {}).duplicate()
+	var pattern: String = d.get("pattern", "straight")
+	if pattern == "swoop" and not params.has("turn"):
+		params["turn"] = -1.0 if lat < 0.5 else 1.0
+	params["hp_mul"] = 1.0 + loop * 0.5
+	var kind: String = d["kind"]
+	var margin := 30.0 if kind == "carrier" or kind == "transport" else 12.0
+	var pos := lane_point(lat, -margin)
+	if kind == "groundtank":
+		# los tanques sólo aparecen sobre piso firme (nunca sobre un hueco al vacío)
+		var found := false
+		for k in 9:
+			var off := (k + 1) / 2 * 0.06 * (1.0 if k % 2 == 0 else -1.0)
+			var cand := lane_point(clampf(lat + off, 0.05, 0.95), -margin)
+			if bg.is_solid(cand) and bg.is_solid(cand + side * 6.0) and bg.is_solid(cand - side * 6.0):
+				pos = cand
+				found = true
+				break
+		if not found:
+			return
+	if bg.has_walls:
+		# nunca aparecer dentro de una pared
+		var lim: Vector2 = bg.lateral_limits(pos)
+		var r := 16.0 if kind == "carrier" or kind == "transport" else 10.0
+		pos = with_lat(pos, clampf(lat_of(pos), lim.x + r, lim.y - r))
+	spawn_enemy(kind, pattern, pos, params, sid, capsule)
+
+
+func spawn_enemy(kind: String, pattern: String, pos: Vector2, params: Dictionary, sid: int, capsule: bool):
+	var e = Enemy.new()
+	e.setup(self, kind, pattern, pos, fwd, params)
+	e.squad_id = sid
+	e.drops_capsule = capsule
+	layer_enemies.add_child(e)
+	enemies.append(e)
+	return e
+
+
+func spawn_player_bullet(kind: String, pos: Vector2, vel: Vector2, mods := {}) -> void:
+	var b = Bullet.new()
+	b.setup(self, kind, pos, vel, mods)
+	layer_pbullets.add_child(b)
+	pbullets.append(b)
+
+
+func spawn_enemy_bullet(pos: Vector2, vel: Vector2, mods := {}) -> void:
+	if ebullets.size() > 400 or state == "boss_dead":
+		return
+	var b = Bullet.new()
+	b.setup(self, "enemy", pos, vel, mods)
+	layer_ebullets.add_child(b)
+	ebullets.append(b)
+
+
+func spawn_explosion(pos: Vector2, power: float, mode := "full") -> void:
+	if layer_fx.get_child_count() > 260 and mode != "full":
+		return   # tope de seguridad para el rendimiento
+	var x = Explosion.new()
+	x.setup(pos, power, -fwd * scroll_speed * 0.5, mode)
+	layer_fx.add_child(x)
+
+
+func spawn_popup(pos: Vector2, text: String, color: Color, font_size := 8) -> void:
+	var p = ScorePopup.new()
+	p.setup(pos, text, color, font_size)
+	layer_fx.add_child(p)
+
+
+func spawn_pickup(kind: String, pos: Vector2, vel := Vector2.ZERO) -> void:
+	var p = Pickup.new()
+	p.setup(self, kind, pos, vel)
+	layer_pickups.add_child(p)
+	pickups.append(p)
+
+
+# ===================================================================== colisiones
+func _collisions() -> void:
+	# los disparos chocan contra las paredes procedurales (con chispas)
+	if bg.has_walls:
+		for b in pbullets:
+			if not is_instance_valid(b) or b.dead:
+				continue
+			var bp: Vector2 = b.position
+			var lim: Vector2 = bg.lateral_limits(bp)
+			var latv := bp.y if fwd.x != 0.0 else bp.x
+			if latv < lim.x or latv > lim.y:
+				spawn_explosion(bp, 0.25, "sparks")
+				b.kill()
+		for b in ebullets:
+			if not is_instance_valid(b) or b.dead:
+				continue
+			var ebp: Vector2 = b.position
+			var elim: Vector2 = bg.lateral_limits(ebp)
+			var elat := lat_of(ebp)
+			if elat < elim.x - 2.0 or elat > elim.y + 2.0:
+				spawn_explosion(ebp, 0.15, "sparks")
+				b.kill()
+	for b in pbullets:
+		if not is_instance_valid(b) or b.dead:
+			continue
+		for e in enemies:
+			if not is_instance_valid(e) or e.dead or not e.active:
+				continue
+			var rr: float = b.radius + e.radius
+			var epos: Vector2 = e.position
+			var hit := false
+			if b.length > 0.0:
+				var seg: Array = b.segment()
+				var cp := Geometry2D.get_closest_point_to_segment(epos, seg[0], seg[1])
+				hit = cp.distance_squared_to(epos) < rr * rr
+			else:
+				var bpos: Vector2 = b.position
+				hit = bpos.distance_squared_to(epos) < rr * rr
+			if not hit:
+				continue
+			if b.pierce:
+				var id: int = e.get_instance_id()
+				if b.hit_ids.has(id):
+					continue
+				b.hit_ids[id] = true
+			e.take_hit(b.damage, b.position)
+			if b.splash > 0.0:
+				_splash(b.position, b.splash, b.damage)
+			if not b.pierce:
+				b.kill()
+				break
+
+	if not player.alive:
+		return
+	var ppos: Vector2 = player.position
+	for b in ebullets:
+		if not is_instance_valid(b) or b.dead:
+			continue
+		var r2: float = b.radius + player.radius
+		if ppos.distance_squared_to(b.position) < r2 * r2:
+			b.kill()
+			player.hit()
+			if not player.alive:
+				return
+	for e in enemies:
+		if not is_instance_valid(e) or e.dead or not e.active:
+			continue
+		var r3: float = e.radius * 0.8 + 4.0
+		if ppos.distance_squared_to(e.position) < r3 * r3:
+			player.hit()
+			if e.size_class <= 1:
+				e.take_hit(999.0, ppos)
+			if not player.alive:
+				return
+	for pk in pickups:
+		if not is_instance_valid(pk) or pk.dead:
+			continue
+		var r4: float = pk.radius + 8.0
+		if ppos.distance_squared_to(pk.position) < r4 * r4:
+			_collect(pk)
+
+
+## Daño en área (misiles nivel 4)
+func _splash(pos: Vector2, r: float, dmg: float) -> void:
+	spawn_explosion(pos, 0.9)
+	Sfx.play("explode_small", -10.0, 1.3, 0.1)
+	Juice.shake(0.08)
+	for e in enemies:
+		if not is_instance_valid(e) or e.dead or not e.active:
+			continue
+		var ep: Vector2 = e.position
+		if ep.distance_to(pos) < r + e.radius:
+			e.take_hit(dmg * 0.6, ep)
+
+
+## Onda expansiva del escudo nivel 4: borra balas cercanas (→ gemas) y daña enemigos.
+func shockwave(pos: Vector2, r: float) -> void:
+	spawn_explosion(pos, 1.6)
+	Sfx.play("explode_med", -4.0, 1.4, 0.0)
+	Juice.flash(Color(1.0, 0.8, 0.46, 0.3), 0.15)
+	Juice.shake(0.4)
+	for b in ebullets:
+		if not is_instance_valid(b) or b.dead:
+			continue
+		var bp: Vector2 = b.position
+		if bp.distance_to(pos) < r:
+			spawn_pickup("gem", bp, (bp - pos).normalized() * 60.0)
+			b.kill()
+	for e in enemies:
+		if not is_instance_valid(e) or e.dead or not e.active:
+			continue
+		var ep: Vector2 = e.position
+		if ep.distance_to(pos) < r:
+			e.take_hit(4.0, ep)
+
+
+func _cleanup() -> void:
+	enemies = enemies.filter(func(x): return is_instance_valid(x) and not x.dead)
+	pbullets = pbullets.filter(func(x): return is_instance_valid(x) and not x.dead)
+	ebullets = ebullets.filter(func(x): return is_instance_valid(x) and not x.dead)
+	pickups = pickups.filter(func(x): return is_instance_valid(x) and not x.dead)
+
+
+# ===================================================================== eventos de juego
+func on_enemy_hit(e, at: Vector2) -> void:
+	spawn_explosion(at, 0.3, "sparks")
+	var pitch: float = 1.25 - 0.35 * (1.0 - e.hp / e.max_hp) if e.size_class == 4 else 1.0
+	Sfx.play("hit", -9.0 if e.size_class >= 2 else -14.0, pitch, 0.1)
+	if e.size_class == 4:
+		hud.boss_hit = 1.0
+
+
+func on_enemy_killed(e) -> void:
+	chain += 1
+	chain_timer = 1.3
+	if chain >= 2:
+		hud.pop_chain()
+	var pts: int = e.score_value * multiplier()
+	add_score(pts)
+	var pos: Vector2 = e.position
+	var col := Color("f4f4f4")
+	if chain >= 20:
+		col = Color("73eff7")
+	elif chain >= 10:
+		col = Color("ffcd75")
+	spawn_popup(pos, str(pts), col, 8 if e.size_class < 3 else 16)
+
+	# el tono de la explosión sube con la cadena (como las notas en Peggle)
+	var pitch_up := 1.0 + minf(chain, 25) * 0.014
+	match e.size_class:
+		1:
+			spawn_explosion(pos, 1.0)
+			Sfx.play("explode_small", -4.0, pitch_up, 0.12)
+			Juice.shake(0.14)
+			Juice.hitstop(0.018)
+		2:
+			spawn_explosion(pos, 1.7)
+			Sfx.play("explode_med", -2.0, pitch_up, 0.08)
+			Sfx.play_delayed("crackle", 0.12, -10.0)
+			Juice.shake(0.3)
+			Juice.hitstop(0.045)
+			Juice.rumble(0.3, 0.1, 0.12)
+		3:
+			spawn_explosion(pos, 2.8)
+			for i in 3:
+				spawn_explosion(pos + Vector2(randf_range(-12, 12), randf_range(-12, 12)), 1.2)
+			Sfx.play("explode_big", 0.0, pitch_up, 0.05)
+			Sfx.play_delayed("crackle", 0.2, -6.0)
+			Sfx.play_delayed("crackle", 0.55, -9.0, 1.1)
+			Juice.shake(0.6)
+			Juice.hitstop(0.09)
+			Juice.flash(Color(1, 1, 1, 0.35), 0.15)
+			Juice.rumble(0.6, 0.5, 0.3)
+
+	if e.drops_capsule:
+		spawn_pickup("capsule", pos)
+	if e.kind == "transport":
+		# ¡prisionero liberado! (al estilo Terra Force)
+		spawn_pickup("option", e.captive_position(), Vector2.from_angle(randf() * TAU) * 50.0)
+		hud.banner("¡PRISIONERO LIBERADO!", 1.6)
+		Sfx.play_delayed("powerup", 0.15, -2.0, 0.85)
+		Juice.flash(Color(0.45, 0.94, 0.97, 0.35), 0.25)
+	_squad_kill(e.squad_id, pos)
+
+
+## Nave enemiga estrellada contra una pared: explota sin dar puntos (pero cuenta para el escuadrón).
+func on_enemy_crashed(e) -> void:
+	var pos: Vector2 = e.position
+	var big: bool = e.size_class >= 2
+	spawn_explosion(pos, 1.6 if big else 1.0)
+	Sfx.play("explode_med" if big else "explode_small", -6.0, 0.85, 0.1)
+	Juice.shake(0.15)
+	spawn_popup(pos, "¡CRASH!", Color("94b0c2"))
+	if e.kind == "transport":
+		spawn_pickup("option", e.captive_position(), Vector2.ZERO)
+	_squad_kill(e.squad_id, pos)
+
+
+func on_enemy_escaped(e) -> void:
+	if squads.has(e.squad_id):
+		squads[e.squad_id]["escaped"] = true
+		squads[e.squad_id]["left"] -= 1
+
+
+func _squad_kill(sid: int, pos: Vector2) -> void:
+	if not squads.has(sid):
+		return
+	var s: Dictionary = squads[sid]
+	s["left"] -= 1
+	if s["left"] <= 0:
+		if s["capsule"] and not s["escaped"]:
+			spawn_pickup("capsule", pos)
+			add_score(1000)
+			spawn_popup(pos + Vector2(0, -10), "ESCUADRÓN +1000", Color("a7f070"))
+			Sfx.play("select", -6.0, 1.5)
+		squads.erase(sid)
+
+
+func on_boss_phase(_b) -> void:
+	Sfx.play("explode_med", -2.0, 0.8)
+	Juice.shake(0.5)
+	Juice.flash(Color(1, 0.3, 0.3, 0.25), 0.2)
+	spawn_explosion(_b.position, 2.0)
+
+
+func on_boss_killed(b) -> void:
+	state = "boss_dead"
+	var tok := level_token
+	chain += 10
+	chain_timer = 3.0
+	hud.pop_chain()
+	cancel_bullets(true)
+	Juice.slowmo(2.0, 0.35)
+	var center: Vector2 = b.position
+	for i in 12:
+		var p := center + Vector2(randf_range(-28, 28), randf_range(-22, 22))
+		spawn_explosion(p, randf_range(1.2, 2.2))
+		Sfx.play("explode_med", -3.0, randf_range(0.8, 1.1))
+		Juice.shake(0.3)
+		Juice.rumble(0.4, 0.3, 0.1)
+		# ignore_time_scale: la cadena de explosiones no se estira con la cámara lenta
+		await get_tree().create_timer(0.15, false, false, true).timeout
+		if tok != level_token:
+			return
+	# el golpe final
+	spawn_explosion(center, 5.0)
+	for i in 6:
+		spawn_explosion(center + Vector2.from_angle(TAU * i / 6.0) * 20.0, 2.0)
+	Sfx.play("explode_boss", 0.0, 1.0, 0.0)
+	Sfx.play_delayed("crackle", 0.5, -4.0, 0.9)
+	Sfx.play_delayed("crackle", 1.1, -7.0, 1.0)
+	Sfx.play_delayed("crackle", 1.8, -10.0, 1.15)
+	Juice.flash(Color(1, 1, 1, 0.9), 0.6)
+	Juice.shake(1.0)
+	Juice.hitstop(0.14)
+	Juice.rumble(1.0, 1.0, 0.8)
+	var pts: int = b.score_value * (loop + 1)
+	add_score(pts)
+	spawn_popup(center, str(pts), Color("ffcd75"), 16)
+	b.queue_free()
+	boss = null
+	await get_tree().create_timer(2.5, false).timeout
+	if tok != level_token:
+		return
+	state = "clear"
+	var bonus := 5000 * (level_idx + 1)
+	add_score(bonus)
+	hud.banner("SECTOR DESPEJADO  +%d" % bonus, 3.0)
+	Sfx.play("stage_clear", -2.0, 1.0, 0.0)
+	await get_tree().create_timer(3.5, false).timeout
+	if tok != level_token:
+		return
+	start_level(level_idx + 1)
+
+
+func _start_boss() -> void:
+	state = "boss_warning"
+	hud.banner("¡ ADVERTENCIA !", 2.6, true)
+	Sfx.play("alarm", -3.0, 1.0, 0.0)
+	var tok := level_token
+	await get_tree().create_timer(2.6, false).timeout
+	if tok != level_token or state == "gameover":
+		return
+	var bp := {
+		"hp_mul": float(level.get("boss_hp", 700.0)) / 700.0 * (1.0 + loop * 0.5),
+		"attacks": level.get("boss_attacks", [["fan"], ["fan", "spiral"], ["spiral", "ring", "fan"]]),
+	}
+	boss = spawn_enemy("boss", "boss", lane_point(0.5, -40.0), bp, -1, false)
+	state = "boss"
+
+
+func on_player_killed() -> void:
+	var pos: Vector2 = player.position
+	spawn_explosion(pos, 3.0)
+	Sfx.play("player_die", 0.0, 1.0, 0.0)
+	Juice.shake(0.9)
+	Juice.flash(Color(1, 0.45, 0.35, 0.6), 0.4)
+	Juice.slowmo(0.9, 0.3)
+	Juice.rumble(1.0, 1.0, 0.6)
+	chain = 0
+	power_cursor = -1
+	# suelta cápsulas para recuperar algo del poder perdido
+	for i in 2:
+		spawn_pickup("capsule", pos, Vector2.from_angle(randf() * TAU) * 40.0)
+	lives -= 1
+	var tok := level_token
+	await get_tree().create_timer(1.6, false).timeout
+	if tok != level_token:
+		return
+	if lives < 0:
+		state = "gameover"
+		hud.banner("GAME OVER", 2.2)
+		await get_tree().create_timer(2.2, false).timeout
+		if tok != level_token:
+			return
+		_finish_run()
+	else:
+		cancel_bullets(true)
+		player.respawn(lane_point(0.5, along_len() - 40.0))
+
+
+## Convierte todas las balas enemigas en gemas de puntos que vuelan hacia la nave.
+func cancel_bullets(to_gems: bool) -> void:
+	for b in ebullets:
+		if not is_instance_valid(b) or b.dead:
+			continue
+		if to_gems:
+			spawn_pickup("gem", b.position, Vector2.from_angle(randf() * TAU) * 60.0)
+		b.kill()
+
+
+func _collect(pk) -> void:
+	if pk.kind == "option":
+		if player.add_option():
+			spawn_popup(pk.position, "OPTION +1", Color("73eff7"), 16)
+			Sfx.play("powerup", -1.0, 1.2, 0.0)
+		else:
+			add_score(5000)
+			spawn_popup(pk.position, "5000", Color("73eff7"), 16)
+			Sfx.play("capsule", -2.0, 1.2, 0.0)
+		spawn_explosion(pk.position, 1.0, "sparks")
+		Juice.shake(0.2)
+		pk.kill()
+		return
+	if pk.kind == "capsule":
+		power_cursor = (power_cursor + 1) % POWER_SLOTS.size()
+		Sfx.play("capsule", -3.0, 1.0, 0.03)
+		spawn_popup(pk.position, POWER_SLOTS[power_cursor], Color("ffcd75"))
+		spawn_explosion(pk.position, 0.6, "sparks")
+		hud.pop_meter()
+		add_score(500 * int(player.fmods.get("loot", 1)))
+	else:
+		gem_pitch = minf(gem_pitch + 0.03, 2.2)
+		gem_timer = 0.45
+		Sfx.play("gem", -9.0, gem_pitch, 0.0)
+		add_score(50 * int(player.fmods.get("loot", 1)))
+	pk.kill()
+
+
+func _activate_power() -> void:
+	if power_cursor < 0:
+		return
+	var slot: String = POWER_SLOTS[power_cursor]
+	if not player.apply_power(slot):
+		Sfx.play("select", -6.0, 0.6, 0.0)   # "no se puede"
+		return
+	power_cursor = -1
+	Sfx.play("powerup", -2.0, 1.0, 0.0)
+	Juice.flash(Color(0.45, 0.94, 0.97, 0.3), 0.18)
+	Juice.shake(0.15)
+	spawn_explosion(player.position, 1.2, "sparks")
+	hud.banner("%s  Lv%d!" % [slot, player.slot_level(slot)], 0.8)
+
+
+func add_score(n: int) -> void:
+	score += n
+	if score >= next_extra_life:
+		next_extra_life += EXTRA_LIFE_EVERY
+		lives += 1
+		Sfx.play("powerup", -2.0, 1.3, 0.0)
+		hud.banner("¡VIDA EXTRA!", 1.2)

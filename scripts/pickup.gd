@@ -1,0 +1,90 @@
+extends Node2D
+## Objetos recogibles:
+##  "capsule" : cápsula de poder (avanza el cursor de la barra de power-ups). Imán al acercarse.
+##  "gem"     : puntos (salen al cancelar balas enemigas). Vuelan solas hacia la nave.
+
+var game
+var kind := "capsule"
+var t := 0.0
+var dead := false
+var vel := Vector2.ZERO
+var radius := 7.0
+var sprite: Sprite2D
+
+
+func setup(p_game, p_kind: String, pos: Vector2, p_vel := Vector2.ZERO) -> void:
+	game = p_game
+	kind = p_kind
+	position = pos
+	vel = p_vel
+	sprite = Sprite2D.new()
+	if kind == "option":
+		if game.side_view():
+			sprite.texture = game.player.model.get("option_tex_side", null)
+		else:
+			sprite.texture = game.player.model.get("option_tex", null)
+			sprite.rotation = game.fwd.angle() + PI / 2.0
+	else:
+		sprite.texture = load("res://assets/sprites/%s.png" % kind)
+	add_child(sprite)
+	radius = 5.0 if kind == "gem" else 8.0
+
+
+func _process(delta: float) -> void:
+	if dead:
+		return
+	t += delta
+	var p = game.player
+	if kind == "capsule":
+		var drift: Vector2 = -game.fwd * game.scroll_speed * 0.6
+		var pp: Vector2 = p.position
+		if p.alive and position.distance_to(pp) < float(game.magnet_radius):
+			vel = vel.lerp((pp - position).normalized() * 170.0, 5.0 * delta)
+		else:
+			vel = vel.lerp(drift, 2.0 * delta)
+		var s := 1.0 + 0.12 * sin(t * 10.0)
+		sprite.scale = Vector2(s, s)
+		if t > 1.0 and not game.on_screen(position, 20.0):
+			kill()
+	elif kind == "option":
+		# el prisionero liberado: titubea, gira y vuela a sumarse a tu formación
+		if t < 0.6:
+			vel *= pow(0.05, delta)
+			sprite.rotation += delta * 14.0 * (0.6 - t)
+		elif p.alive:
+			var tp: Vector2 = p.position
+			vel = vel.lerp((tp - position).normalized() * 220.0, 3.0 * delta)
+			var target_rot: float = 0.0 if game.side_view() else vel.angle() + PI / 2.0
+			sprite.rotation = lerp_angle(sprite.rotation, target_rot, 8.0 * delta)
+		if int(t * 30.0) % 3 == 0:
+			game.spawn_explosion(position, 0.2, "trail")
+		if t > 8.0:
+			kill()
+	else:
+		if t < 0.3:
+			vel *= pow(0.04, delta)
+		elif p.alive:
+			var ppos: Vector2 = p.position
+			var dir := (ppos - position).normalized()
+			vel = vel.lerp(dir * 400.0, 6.0 * delta)
+		sprite.rotation += delta * 9.0
+		if t > 5.0:
+			kill()
+	position += vel * delta
+	queue_redraw()
+
+
+func _draw() -> void:
+	if kind == "option":
+		draw_arc(Vector2.ZERO, 9.0 + sin(t * 12.0), 0.0, TAU, 16, Color(0.45, 0.94, 0.97, 0.7), 1.0)
+	if kind == "capsule":
+		draw_circle(Vector2.ZERO, 8.0 + sin(t * 10.0), Color(0.94, 0.49, 0.34, 0.22))
+		if fmod(t, 0.5) < 0.12:
+			draw_arc(Vector2.ZERO, 9.0, 0.0, TAU, 16, Color(1, 0.8, 0.46, 0.8), 1.0)
+
+
+func kill() -> void:
+	if dead:
+		return
+	dead = true
+	queue_free()
