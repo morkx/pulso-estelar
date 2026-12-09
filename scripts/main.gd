@@ -10,7 +10,10 @@ const H := 240.0
 const PLAY_BOTTOM := 222.0   # debajo va la barra de power-ups
 ## OPTION ya no está en la barra: se rescata destruyendo transportes.
 const POWER_SLOTS := ["SPEED", "MISSILE", "RIPPLE", "LASER", "FORCE"]
-const EXTRA_LIFE_EVERY := 50000
+## Vidas extra a puntajes crecientes (cada vez más difíciles) y con tope.
+const EXTRA_LIFE_AT := [80000, 250000, 500000]
+const EXTRA_LIFE_EVERY := 500000      # después del último umbral
+const MAX_LIVES := 5
 
 const Player := preload("res://scripts/player.gd")
 const Enemy := preload("res://scripts/enemy.gd")
@@ -70,7 +73,8 @@ var state := "play"          # play | boss_warning | boss | boss_dead | clear | 
 
 var score := 0
 var shown_score := 0.0
-var next_extra_life := EXTRA_LIFE_EVERY
+var next_extra_life: int = EXTRA_LIFE_AT[0]
+var extra_lives_given := 0
 var lives := 3
 var chain := 0
 var chain_timer := 0.0
@@ -169,7 +173,8 @@ func new_game() -> void:
 	Juice.reset()
 	score = 0
 	shown_score = 0.0
-	next_extra_life = EXTRA_LIFE_EVERY
+	next_extra_life = EXTRA_LIFE_AT[0]
+	extra_lives_given = 0
 	lives = 3
 	chain = 0
 	power_cursor = -1
@@ -447,6 +452,7 @@ func _update_select(delta: float) -> void:
 func _apply_unlocks() -> void:
 	if SaveData.is_unlocked(save_d, "VETERANO"):
 		lives += 1
+	lives = mini(lives, 4)   # nunca empezar con más de 4
 	if SaveData.is_unlocked(save_d, "AS"):
 		player.fmods["shield_bonus"] = float(player.fmods.get("shield_bonus", 0.0)) + 1.0
 	magnet_radius = 110.0 if SaveData.is_unlocked(save_d, "IMÁN") else 56.0
@@ -1195,7 +1201,15 @@ func _activate_power() -> void:
 func add_score(n: int) -> void:
 	score += n
 	if score >= next_extra_life:
-		next_extra_life += EXTRA_LIFE_EVERY
-		lives += 1
-		Sfx.play("powerup", -2.0, 1.3, 0.0)
-		hud.banner("¡VIDA EXTRA!", 1.2)
+		extra_lives_given += 1
+		if extra_lives_given < EXTRA_LIFE_AT.size():
+			next_extra_life = EXTRA_LIFE_AT[extra_lives_given]
+		else:
+			next_extra_life += EXTRA_LIFE_EVERY
+		if lives < MAX_LIVES:
+			lives += 1
+			Sfx.play("powerup", -2.0, 1.3, 0.0)
+			hud.banner("¡VIDA EXTRA!", 1.2)
+		else:
+			score += 10000      # con el máximo de vidas, se convierte en puntos
+			hud.banner("VIDAS AL MÁXIMO  +10000", 1.2)

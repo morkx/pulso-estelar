@@ -93,7 +93,7 @@ Cada sprite y sonido se carga por nombre. Para cambiar el arte, dibujá encima d
 
 | Récord | Beneficio |
 |---|---|
-| 20.000 | VETERANO: +1 vida al empezar |
+| 20.000 | VETERANO: +1 vida al empezar (máximo 4 al inicio) |
 | 50.000 | AS: +1 golpe de escudo |
 | 100.000 | LEYENDA: +1 power-up de regalo |
 | 200.000 | IMÁN: las cápsulas se atraen desde más lejos |
