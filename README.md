@@ -133,3 +133,13 @@ Logo en pixel art con letras de 5×7 dibujadas a mano que caen con rebote y ondu
 ## Prueba automática
 
 `godot --headless --path . -- --smoke` recorre presentación, selección y los 5 sectores con su jefe, con la nave invulnerable y disparando sola. El workflow de GitHub la corre en cada push y no publica si aparece un error de script.
+
+## Controles táctiles (celular / tablet)
+
+Se activan solos al tocar la pantalla (también en la versión web) y se ocultan si usás teclado o joystick físico.
+
+- **Joystick flotante:** tocá en cualquier lugar de la mitad izquierda y arrastrá. Es analógico; en los menús, cada inclinación cuenta como una pulsación.
+- **FUEGO** (mantener) · **POWER** (activa el power-up marcado; en los menús, X) · **SALTO** (etapa lunar).
+- **AUTO:** disparo automático, encendido por defecto.
+- Arriba a la derecha: **pausa** y **pantalla completa**.
+- En pantallas táctiles el juego escala para llenar la pantalla. Jugalo con el celular **horizontal**.

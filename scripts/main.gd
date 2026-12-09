@@ -23,6 +23,7 @@ const Hud := preload("res://scripts/hud.gd")
 const LevelGen := preload("res://scripts/level_gen.gd")
 const SaveData := preload("res://scripts/save_data.gd")
 const Lunar := preload("res://scripts/lunar.gd")
+const TouchControls := preload("res://scripts/touch_controls.gd")
 const SpriteGen := preload("res://scripts/sprite_gen.gd")
 
 ## 0 = semilla aleatoria en cada partida. Poné un número para repetir siempre el mismo juego.
@@ -87,6 +88,7 @@ var new_unlocks: Array = []
 var show_ranking := false
 var magnet_radius := 56.0
 var lunar: Node2D
+var touch: CanvasLayer
 var title_sel := 0          # 0 = JUGAR, 1 = RANKING
 var title_t := 0.0
 var title_ships: Array = [] # naves decorativas de la presentación [textura, pos, vel]
@@ -145,6 +147,10 @@ func _ready() -> void:
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	flash_layer.add_child(rect)
 	Juice.flash_rect = rect
+
+	touch = TouchControls.new()
+	touch.game = self
+	add_child(touch)
 
 	player = Player.new()
 	player.game = self

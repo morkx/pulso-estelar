@@ -159,7 +159,7 @@ func _process(delta: float) -> void:
 		_buggy(delta)
 		queue_redraw()
 		return
-	var inp := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var inp := _move_input()
 	position += inp * speed() * delta
 	position.x = clampf(position.x, 8.0, MAX_X - 8.0)
 	position.y = clampf(position.y, 8.0, MAX_Y - 8.0)
@@ -214,7 +214,7 @@ func _process(delta: float) -> void:
 	missile_cd -= delta
 	muzzle -= delta
 	invuln -= delta
-	if Input.is_action_pressed("fire") or autofire:
+	if Input.is_action_pressed("fire") or autofire or _touch_autofire():
 		if fire_cd <= 0.0:
 			_fire()
 		if levels["MISSILE"] > 0 and missile_cd <= 0.0:
@@ -222,6 +222,20 @@ func _process(delta: float) -> void:
 
 	modulate.a = 0.3 if (invuln > 0.0 and int(t * 20.0) % 2 == 0) else 1.0
 	queue_redraw()
+
+
+## Movimiento: teclado/joystick, o el joystick táctil (analógico) si se está usando.
+func _move_input() -> Vector2:
+	var v := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if game.touch != null:
+		var ts: Vector2 = game.touch.stick
+		if ts.length() > 0.01:
+			return ts.limit_length(1.0)
+	return v
+
+
+func _touch_autofire() -> bool:
+	return game.touch != null and game.touch.autofire_active()
 
 
 func _sources() -> Array[Vector2]:
@@ -376,7 +390,7 @@ func set_buggy(on: bool) -> void:
 func _buggy(delta: float) -> void:
 	var lun = game.lunar
 	# acelerar / frenar: cambia la velocidad del scroll y la posición en pantalla
-	var ix := Input.get_axis("move_left", "move_right")
+	var ix := _move_input().x
 	throttle = move_toward(throttle, ix, 2.5 * delta)
 	# SPEED: más velocidad máxima y mejor respuesta
 	var sp: int = levels["SPEED"] + int(_m("speed", 0))
@@ -424,7 +438,7 @@ func _buggy(delta: float) -> void:
 		if shield_regen >= float(_m("regen_time", 9.0)):
 			shield_regen = 0.0
 			shield += 1
-	if Input.is_action_pressed("fire") or autofire:
+	if Input.is_action_pressed("fire") or autofire or _touch_autofire():
 		if fire_cd <= 0.0:
 			_buggy_fire()
 		if levels["MISSILE"] > 0 and missile_cd <= 0.0:
