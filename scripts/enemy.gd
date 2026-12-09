@@ -304,20 +304,24 @@ func _wall_check(delta: float) -> bool:
 			position = game.with_lat(position, cl)
 		return false
 	var r := radius * 0.7
-	# intentan esquivar la pared...
-	if lat - r < lim.x + 8.0:
-		lat += 35.0 * delta
-	elif lat + r > lim.y - 8.0:
-		lat -= 35.0 * delta
-	position = game.with_lat(position, lat)
-	# ...pero si igual la tocan, explotan
-	if lat - r < lim.x or lat + r > lim.y:
+	# Sin salida: el túnel se cerró más que la nave. Solo ahí chocan y explotan.
+	if lim.y - lim.x < r * 2.0 + 2.0:
 		if active:
 			dead = true
 			game.on_enemy_crashed(self)
 			queue_free()
 			return true
-		position = game.with_lat(position, clampf(lat, lim.x + r, lim.y - r))
+		return false
+	# Pilotean: cerca de una pared se desvían con firmeza (más rápido que cualquier patrón de vuelo)...
+	var margin := 10.0
+	var safe := clampf(lat, lim.x + r + margin, lim.y - r - margin) if lim.y - lim.x > (r + margin) * 2.0 \
+			else (lim.x + lim.y) * 0.5
+	if not is_equal_approx(safe, lat):
+		lat = move_toward(lat, safe, 180.0 * delta)
+	# ...y nunca quedan metidas en la pared: se deslizan a lo largo de ella (casi sin solaparse con el dibujo).
+	var rv := minf(radius * 0.9, (lim.y - lim.x) * 0.5 - 1.0)
+	lat = clampf(lat, lim.x + rv, lim.y - rv)
+	position = game.with_lat(position, lat)
 	return false
 
 
@@ -426,6 +430,13 @@ func _wall_move(delta: float) -> void:
 	var e: int = params.get("edge", 1)
 	var half := sprite.texture.get_height() * 0.5 - 2.0 if sprite.texture else 4.0
 	var lat := lim.x + half if e == 0 else lim.y - half
+	var prev_lat: float = game.lat_of(position)
+	if active and absf(lat - prev_lat) > 14.0:
+		# la superficie donde estaba montada se terminó (fin de una bifurcación): se desprende
+		dead = true
+		game.on_enemy_crashed(self)
+		queue_free()
+		return
 	position = game.with_lat(position, lat)
 	up_vec = game.side if e == 0 else -game.side
 	sprite.rotation = up_vec.angle() + PI / 2.0

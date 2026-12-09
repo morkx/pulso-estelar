@@ -477,6 +477,16 @@ func _draw_team_lives() -> void:
 ## Barra de power-ups de un jugador.
 func _draw_power_bar(p, x0: float, width: float, short: bool) -> void:
 	var y := 224.0
+	if p.nova > 0.0:
+		# SUPERNOVA: barra dorada que se vacía en lugar de la barra de power-ups
+		var k: float = p.nova / p.NOVA_TIME
+		var r := Rect2(x0, y, width - 3.0, 15)
+		draw_rect(r.grow(1), OUTLINE)
+		draw_rect(r, Color("1a1c2c"))
+		draw_rect(Rect2(r.position, Vector2(r.size.x * k, r.size.y)), Color.from_hsv(fmod(t * 0.9, 1.0), 0.55, 1.0))
+		_txt(Vector2(r.position.x, r.position.y + 11), "SUPERNOVA  %.1f" % p.nova, 8, Color("1a1c2c") if k > 0.5 else Color("f4f4f4"),
+				HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		return
 	var w := width / SLOT_LABELS.size()
 	for i in SLOT_LABELS.size():
 		var slot: String = game.slot_name(i)

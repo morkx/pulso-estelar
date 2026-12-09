@@ -38,6 +38,8 @@ var station_style := "panels"
 var chamber := false        # cámara del reactor: el túnel se abre
 var chamber_k := 0.0
 var deco := Color("f4f4f4")
+var forks := true            # estación: el túnel se bifurca (se cierra durante la huida)
+var fork_k := 1.0
 var warp := false           # salto a la velocidad de la luz: las estrellas se vuelven líneas
 var warp_k := 0.0
 
@@ -141,8 +143,8 @@ func _thick(wu: float, edge: int) -> float:
 	var n := noise.get_noise_2d(wu, edge * 731.0) * 0.5 + 0.5
 	if style == "station":
 		# el túnel serpentea: lo que una pared gana, la otra lo pierde
-		var wind := noise.get_noise_1d(wu * 0.35 + 500.0) * 46.0
-		var th := maxf(6.0, 30.0 + n * 16.0 + (wind if edge == 0 else -wind))
+		var wind := noise.get_noise_1d(wu * 0.35 + 500.0) * 40.0
+		var th := maxf(10.0, 44.0 + n * 16.0 + (wind if edge == 0 else -wind))
 		return lerpf(th, 8.0, chamber_k)
 	var th := wall_base + n * wall_amp
 	if style == "organic":
@@ -164,12 +166,40 @@ func is_solid(p: Vector2) -> bool:
 
 
 ## Límites laterales libres (mín, máx) en la posición p. Sin paredes = toda la pantalla.
+## En la estación, si el túnel está bifurcado, devuelve los límites del pasaje donde está p.
 func lateral_limits(p: Vector2) -> Vector2:
 	if not has_walls:
 		return Vector2(0.0, _lat_total())
 	var u := p.x if _horizontal() else p.y
 	var wu := _wu(u)
-	return Vector2(_thick(wu, 0), _lat_total() - _thick(wu, 1))
+	var lo := _thick(wu, 0)
+	var hi := _lat_total() - _thick(wu, 1)
+	var isl := island(wu, lo, hi)
+	if isl.y > isl.x:
+		var lat := p.y if _horizontal() else p.x
+		if lat < (isl.x + isl.y) * 0.5:
+			return Vector2(lo, isl.x)
+		return Vector2(isl.y, hi)
+	return Vector2(lo, hi)
+
+
+## Estación: "isla" de muros en medio del túnel que lo parte en dos pasajes (vacía si no hay).
+## Aparece en tramos, crece desde una punta y se cierra en la cámara del reactor y durante la huida.
+func island(wu: float, lo: float, hi: float) -> Vector2:
+	if style != "station":
+		return Vector2(0.0, -1.0)
+	var n := noise.get_noise_1d(wu * 0.12 + 1300.0)
+	var k := clampf((n - 0.02) / 0.16, 0.0, 1.0) * (1.0 - chamber_k) * fork_k
+	if k <= 0.0:
+		return Vector2(0.0, -1.0)
+	var room := hi - lo
+	var w := minf(46.0, room - 2.0 * 28.0) * k
+	if w < 3.0:
+		return Vector2(0.0, -1.0)
+	var free := maxf(0.0, (room - w) * 0.5 - 28.0)
+	var c := (lo + hi) * 0.5 + noise.get_noise_1d(wu * 0.25 + 2100.0) * 1.6 * free
+	c = clampf(c, lo + 28.0 + w * 0.5, hi - 28.0 - w * 0.5)
+	return Vector2(c - w * 0.5, c + w * 0.5)
 
 
 # ------------------------------------------------------------- animación
@@ -177,6 +207,7 @@ func _process(delta: float) -> void:
 	t += delta
 	scroll += speed * delta
 	chamber_k = move_toward(chamber_k, 1.0 if chamber else 0.0, delta * 0.5)
+	fork_k = move_toward(fork_k, 1.0 if forks else 0.0, delta * 0.6)
 	warp_k = move_toward(warp_k, 1.0 if warp else 0.0, delta * (0.9 if warp else 2.5))
 	for s in stars:
 		var p: Vector2 = s[0]
@@ -388,6 +419,12 @@ func _draw_station_walls() -> void:
 		var th2 := _thick(wu, 1)
 		_station_column(u, 0.0, th1, wu, true)
 		_station_column(u, lat - th2, th2, wu, false)
+		# isla de la bifurcación: dos mitades, cada una con su borde hacia su pasaje
+		var isl := island(wu, th1, lat - th2)
+		if isl.y > isl.x:
+			var mid := (isl.x + isl.y) * 0.5
+			_station_column(u, isl.x, mid - isl.x, wu, false)
+			_station_column(u, mid, isl.y - mid, wu, true)
 		u += step
 
 

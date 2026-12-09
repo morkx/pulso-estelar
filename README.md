@@ -182,6 +182,20 @@ La estación pertenece a una facción que todavía no enfrentaste y toma su est�
 
 Al final el túnel se abre en la **cámara del reactor** (el jefe). Al destruirlo, el reactor colapsa: **huida a toda velocidad** entre explosiones por los túneles, la estación explota detrás y aparece **MISIÓN CUMPLIDA**. Después empieza una vuelta nueva, más difícil.
 
+## SUPERNOVA
+
+Si en algún momento quedan **tres power-ups al máximo**, la nave se transforma durante 10 segundos:
+crece y brilla, es invulnerable, atraviesa paredes, dispara el doble de rápido con daño triple y balas
+perforantes, suma un abanico extra y su aura destruye lo que toca (incluidas las balas enemigas).
+Al terminar **pierde un nivel de un power-up al azar**. Se activa al juntar el power-up que completa
+el tercer máximo (no se repite en cadena). Código: `player.gd` (`start_nova`, `_nova_update`, `end_nova`).
+
+## Carencias por facción
+
+Cada facción tiene prohibido un tipo de power-up (se ve tachado en la barra):
+Alianza y Clanes sin MISSILE, Dominio sin SPEED, Resistencia y Corsarios sin LASER,
+Colectivo sin RIPPLE, Legión y Enjambre sin FORCE.
+
 ## Salto al hiperespacio
 
 Al derrotar a cada jefe (y al escapar de la estación), la nave salta a la velocidad de la luz:
@@ -232,6 +246,25 @@ de la armonía y la escala de la facción, siempre iguales. Muestrario de todas:
 `godot --path . --write-movie medley.avi --fixed-fps 15 res://tools/music_medley.tscn`.
 `tools/gen_music.py` contiene los sintetizadores que usa `gen_instruments.py`.
 
+### Partituras en MIDI (editables)
+
+La música de cada facción es un archivo MIDI estándar en `assets/music/midi/<facción>.mid` (~21 KB).
+Se puede abrir y editar en **MuseScore, LMMS, Rosegarden** o cualquier editor MIDI; el juego toca lo que
+haya en el archivo con su banco de instrumentos (`scripts/midi.gd` lo lee). Convenciones:
+
+- **Secciones** con marcadores: `intro`, `a`, `b`, `c` (sector), `fill` (puente al jefe), `boss`,
+  `stinger` (jefe destruido), `after`, `fall` (game over). Si el editor pierde los marcadores se usa la
+  estructura por defecto: 8, 8, 16, 8, 1, 8, 1, 4 y 2 compases. El tempo sale del archivo.
+- **Pistas** con nombre `canal:instrumento:capa` (por ejemplo `gtrL:crunch:5`, `lead:lead:3`).
+  Instrumentos: `pluck`, `harm`, `pad`, `drone`, `bass`, `crunch`, `crunch_sus`, `lead`, `riser`,
+  `swell`, `boom`. Capas: 0 siempre; 1, 2 y 3 entran con el daño al jefe; 5 es el ritmo (se calla
+  mientras no hay jugadores vivos). Si una pista no tiene nombre, el instrumento se deduce del canal MIDI.
+- **Batería** en el canal 10 con notas General MIDI (36 bombo, 38 caja, 42 y 46 hi-hat, 49 platillo,
+  41–50 toms), en pistas `drums:capa`.
+
+Para regenerar los MIDI desde las partituras por código (`scripts/music_score.gd`; ¡sobrescribe!):
+`godot --headless --path . --script res://tools/export_midi.gd [facción ...]`.
+
 ## Opciones y "Acerca de..."
 
 Desde la pantalla de título:
@@ -240,3 +273,15 @@ Desde la pantalla de título:
 - **Acerca de...:** créditos, código fuente, **buzón de sugerencias** (GitHub Issues o correo) y
   **¡Cómprame una cerveza!**, con códigos QR de Mercado Pago y PayPal para escanear con el celular
   (`assets/ui/qr_*.png`, los mismos enlaces de brew-libre).
+
+### Estación final: túneles estrechos y bifurcados
+
+Los túneles de la estación son más angostos (~118 px de alto en promedio) y en tramos (~38 % del
+recorrido) una isla de muros los parte en dos pasajes de al menos 28 px. Las torretas pueden ir montadas
+sobre la isla, y un muro de bloques cierra solo uno de los dos caminos. Las bifurcaciones se cierran en la
+cámara del reactor y durante la huida final. Ver `background.gd` (`island`, `lateral_limits`).
+
+### Enemigos y paredes
+
+Los enemigos pilotean: cerca de una pared se desvían y, si su trayectoria los empuja, se deslizan a lo
+largo de ella. Solo chocan y explotan si el túnel se cierra más que su tamaño.

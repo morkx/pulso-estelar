@@ -276,6 +276,18 @@ func _smoke_run() -> void:
 		boss.hp = boss.max_hp * 0.5
 		await get_tree().create_timer(2.5).timeout
 		print("SMOKE: música %s  intensidad=%.2f" % [Music.current, Music.shown])
+	# SUPERNOVA: tres power-ups al máximo
+	for sl in ["SPEED", "MISSILE", "FORCE"]:
+		if not player.slot_banned(sl):
+			player.levels[sl] = player.slot_cap(sl)
+	var wslot := "LASER" if not player.slot_banned("LASER") else "RIPPLE"
+	player.weapon = wslot.to_lower()
+	player.levels[wslot] = player.slot_cap(wslot) - 1
+	player.apply_power(wslot)
+	var before_lv: Dictionary = player.levels.duplicate()
+	print("SMOKE: supernova activa=%s (%d al máximo)" % [player.nova > 0.0, player.maxed_count()])
+	await get_tree().create_timer(10.6).timeout
+	print("SMOKE: supernova terminada=%s, niveles %s -> %s" % [player.nova <= 0.0, before_lv, player.levels])
 	# salto al hiperespacio
 	print("SMOKE: hiperespacio")
 	await _hyperspace_jump()
@@ -701,6 +713,8 @@ func start_level(i: int) -> void:
 	scroll_speed = level["scroll"]
 	_clear_entities()
 	Music.play_level(str(level.get("faction", "")))
+	bg.forks = true
+	bg.fork_k = 1.0
 	bg.setup(level, fwd)
 	RenderingServer.set_default_clear_color(Color(level.get("bg_color", "1a1c2c")))
 	if is_lunar():
@@ -1312,7 +1326,11 @@ func on_enemy_killed(e) -> void:
 
 
 ## Nave enemiga estrellada contra una pared: explota sin dar puntos (pero cuenta para el escuadrón).
+var crash_count := 0           # choques contra paredes (para pruebas)
+
+
 func on_enemy_crashed(e) -> void:
+	crash_count += 1
 	var pos: Vector2 = e.position
 	var big: bool = e.size_class >= 2
 	spawn_explosion(pos, 1.6 if big else 1.0)
@@ -1440,6 +1458,7 @@ func _station_destroyed(b) -> void:
 		return
 	# ¡a escapar! el túnel se cierra de nuevo y todo va el doble de rápido
 	bg.chamber = false
+	bg.forks = false        # la huida va por un solo túnel
 	hud.banner("¡EL REACTOR COLAPSA!  ¡ESCAPÁ!", 6.5, true)
 	Sfx.play("alarm", -2.0, 1.0, 0.0)
 	scroll_speed *= 2.2

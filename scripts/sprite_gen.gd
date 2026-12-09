@@ -42,8 +42,8 @@ const FACTIONS := {
 		"grime": 0.0, "asym": false, "bullet": "73eff7", "flags": ["shield", "precise"],
 		"player": {
 			"pros": ["Escudo energético de 1 golpe que se recarga", "Balas rápidas y precisas"],
-			"cons": ["Daño -20%"],
-			"mods": {"shield_bonus": 1, "regen_time": 9.0, "shot_speed": 1.25, "dmg": 0.8},
+			"cons": ["Daño -20%", "Protocolo de exploración: no usa MISSILE"],
+			"mods": {"shield_bonus": 1, "regen_time": 9.0, "shot_speed": 1.25, "dmg": 0.8, "banned": ["MISSILE"]},
 		},
 	},
 	"dominio": {
@@ -54,8 +54,8 @@ const FACTIONS := {
 		"grime": 0.02, "asym": false, "bullet": "ef7d57", "flags": ["hangar"],
 		"player": {
 			"pros": ["Artillería: daño +50%", "+1 vida"],
-			"cons": ["Nave lenta: -1 velocidad", "Cadencia -15%"],
-			"mods": {"dmg": 1.5, "lives": 1, "speed": -1, "rate": 1.15},
+			"cons": ["Acorazado pesado: no usa SPEED", "Cadencia -15%"],
+			"mods": {"dmg": 1.5, "lives": 1, "rate": 1.15, "banned": ["SPEED"]},
 		},
 	},
 	"resistencia": {
@@ -66,8 +66,8 @@ const FACTIONS := {
 		"patterns": [1, 2, 3, 4], "grime": 0.1, "asym": false, "bullet": "ffcd75", "flags": ["multi"],
 		"player": {
 			"pros": ["Armamento múltiple: disparo cuádruple", "Misiles recargan 30% más rápido"],
-			"cons": ["Escudo FORCE limitado a nivel 2"],
-			"mods": {"quad": true, "missile_rate": 0.7, "max_lv": {"FORCE": 2}},
+			"cons": ["Sin tecnología LASER"],
+			"mods": {"quad": true, "missile_rate": 0.7, "banned": ["LASER"]},
 		},
 	},
 	"clanes": {
@@ -102,8 +102,8 @@ const FACTIONS := {
 		"grime": 0.0, "asym": false, "bullet": "b13e53", "flags": ["swarm"],
 		"player": {
 			"pros": ["Gran maniobrabilidad: +1 velocidad", "Blanco más chico (hitbox menor)"],
-			"cons": ["Una vida menos"],
-			"mods": {"speed": 1, "radius": 1.6, "lives": -1},
+			"cons": ["Una vida menos", "Cazas ligeros sin blindaje: no usa FORCE"],
+			"mods": {"speed": 1, "radius": 1.6, "lives": -1, "banned": ["FORCE"]},
 		},
 	},
 	"corsarios": {
@@ -114,8 +114,8 @@ const FACTIONS := {
 		"grime": 0.15, "asym": true, "bullet": "ef7d57", "flags": ["scrap"],
 		"player": {
 			"pros": ["3 power-ups de regalo", "Botín: gemas y cápsulas valen el doble"],
-			"cons": ["Disparos imprecisos"],
-			"mods": {"perks": 3, "loot": 2, "jitter": 0.12},
+			"cons": ["Disparos imprecisos", "Tecnología de chatarra: no usa LASER"],
+			"mods": {"perks": 3, "loot": 2, "jitter": 0.12, "banned": ["LASER"]},
 		},
 	},
 	"enjambre": {

@@ -51,6 +51,9 @@ var prefix := ""          # "" = un jugador (todas las teclas); "p1_" / "p2_" en
 var lives := 3
 var power_cursor := -1
 var out := false          # sin vidas: ya no juega en esta partida
+var nova := 0.0           # SUPERNOVA: segundos que quedan (tres power-ups al máximo)
+const NOVA_TIME := 10.0
+const NOVA_AURA := 26.0
 var warping := false      # salto a la velocidad de la luz
 var warp_t := 0.0
 
@@ -164,6 +167,8 @@ func _process(delta: float) -> void:
 	t += delta
 	if not alive:
 		return
+	if nova > 0.0:
+		_nova_update(delta)
 	if warping:
 		_warp(delta)
 		queue_redraw()
@@ -190,8 +195,8 @@ func _process(delta: float) -> void:
 					return
 
 	# paredes sólidas: no se pueden atravesar y chocarlas es explotar
-	# (el escudo absorbe el choque; tras reaparecer, unos instantes de gracia)
-	if game.bg.has_walls:
+	# (el escudo absorbe el choque; tras reaparecer, unos instantes de gracia; en SUPERNOVA las atraviesa)
+	if game.bg.has_walls and nova <= 0.0:
 		var lim: Vector2 = game.bg.lateral_limits(position)
 		var before := position
 		if fwd.x != 0.0:
@@ -245,7 +250,7 @@ func _process(delta: float) -> void:
 		if levels["MISSILE"] > 0 and missile_cd <= 0.0:
 			_missiles()
 
-	modulate.a = 0.3 if (invuln > 0.0 and int(t * 20.0) % 2 == 0) else 1.0
+	modulate.a = 0.3 if (invuln > 0.0 and nova <= 0.0 and int(t * 20.0) % 2 == 0) else 1.0
 	queue_redraw()
 
 
@@ -277,10 +282,10 @@ func _sources() -> Array[Vector2]:
 
 func _fire() -> void:
 	var rate: float = float(_m("rate", 1.0))
-	var dmg: float = float(_m("dmg", 1.0))
+	var dmg: float = float(_m("dmg", 1.0)) * (3.0 if nova > 0.0 else 1.0)
 	var sspd: float = float(_m("shot_speed", 1.0))
 	var jit: float = float(_m("jitter", 0.0))
-	var pierce: bool = _m("pierce", false)
+	var pierce: bool = _m("pierce", false) or nova > 0.0
 	match weapon:
 		"normal":
 			fire_cd = 0.08 * rate
@@ -323,12 +328,18 @@ func _fire() -> void:
 				for o in offs:
 					game.spawn_player_bullet("laser", s + fwd * 16.0 + side * o, fwd.rotated(randf_range(-jit, jit) * 0.5) * 560.0, mods2)
 			Sfx.play("laser", -15.0, 1.0 - lv2 * 0.05, 0.05)
+	if nova > 0.0:
+		# SUPERNOVA: el doble de rápido, abanico extra perforante y daño triple
+		fire_cd *= 0.5
+		var nmods := {"dmg": dmg * 3.0, "pierce": true, "tint": Color("ffcd75"), "bscale": 1.4}
+		for a in [-0.5, -0.25, 0.25, 0.5]:
+			game.spawn_player_bullet("shot", position + fwd * 6.0, fwd.rotated(a) * 400.0, nmods)
 	muzzle = 0.04
 
 
 func _missiles() -> void:
 	var lv: int = levels["MISSILE"]
-	missile_cd = (0.6 if lv < 2 else 0.4) * float(_m("missile_rate", 1.0))
+	missile_cd = (0.6 if lv < 2 else 0.4) * float(_m("missile_rate", 1.0)) * (0.5 if nova > 0.0 else 1.0)
 	var mods := {"splash": 24.0 if lv >= 4 else 0.0}
 	for sgn in [-1.0, 1.0]:
 		game.spawn_player_bullet("missile", position + side * 6.0 * sgn, side * 70.0 * sgn + fwd * 60.0, mods)
@@ -338,7 +349,87 @@ func _missiles() -> void:
 
 
 ## Activa un power-up de la barra. Devuelve false si ya está al máximo.
+## Si con esto quedan tres power-ups al máximo, la nave entra en SUPERNOVA.
 func apply_power(slot: String) -> bool:
+	var ok := _apply_power(slot)
+	if ok and nova <= 0.0 and maxed_count() >= 3:
+		start_nova()
+	return ok
+
+
+## Cuántos power-ups (de los que la facción puede usar) están al máximo.
+func maxed_count() -> int:
+	var n := 0
+	for sl in ["SPEED", "MISSILE", "FORCE"]:
+		if not slot_banned(sl) and levels[sl] >= slot_cap(sl):
+			n += 1
+	if weapon == "ripple" or weapon == "laser":
+		var ws := weapon.to_upper()
+		if not slot_banned(ws) and levels[ws] >= slot_cap(ws):
+			n += 1
+	return n
+
+
+func start_nova() -> void:
+	nova = NOVA_TIME
+	game.hud.banner("¡SUPERNOVA!", 2.0)
+	game.spawn_popup(position + fwd * 14.0, "¡SUPERNOVA!", Color("ffcd75"), 16)
+	Sfx.play("powerup", 0.0, 0.7, 0.0)
+	Sfx.play("explode_big", -6.0, 1.4, 0.0)
+	Juice.flash(Color(1.0, 0.85, 0.45, 0.8), 0.3)
+	Juice.shake(0.5)
+	Juice.rumble(0.8, 0.8, 0.4)
+	game.shockwave(position, 90.0)
+
+
+func _nova_update(delta: float) -> void:
+	nova -= delta
+	# la nave crece, cambia de color y su aura destruye lo que toca (también las balas enemigas)
+	var pulse := 1.35 + 0.06 * sin(t * 18.0)
+	sprite.scale = Vector2(pulse, pulse)
+	sprite.self_modulate = Color.from_hsv(fmod(t * 0.9, 1.0), 0.45, 1.3)
+	if nova < 2.0 and int(t * 12.0) % 2 == 0:
+		sprite.self_modulate = Color.WHITE        # aviso: se está por terminar
+	for e in game.enemies:
+		if is_instance_valid(e) and not e.dead and e.active and e.position.distance_to(position) < NOVA_AURA + e.radius:
+			e.take_hit((400.0 if e.pattern == "boss" else 1200.0) * delta, position)
+	for b in game.ebullets:
+		if is_instance_valid(b) and not b.dead and b.position.distance_to(position) < NOVA_AURA:
+			game.spawn_explosion(b.position, 0.2, "sparks")
+			b.kill()
+	if int(t * 30.0) % 2 == 0:
+		game.spawn_explosion(position - fwd * 10.0 + side * randf_range(-6.0, 6.0), 0.35, "trail")
+	if nova <= 0.0:
+		end_nova()
+
+
+## Fin de la SUPERNOVA: la nave vuelve a la normalidad y pierde un nivel de un power-up al azar.
+func end_nova() -> void:
+	nova = 0.0
+	sprite.scale = Vector2.ONE
+	sprite.self_modulate = Color.WHITE
+	invuln = maxf(invuln, 1.0)
+	var cands: Array = []
+	for sl in ["SPEED", "MISSILE", "FORCE"]:
+		if levels[sl] > 0:
+			cands.append(sl)
+	if weapon == "ripple" or weapon == "laser":
+		cands.append(weapon.to_upper())
+	if cands.is_empty():
+		return
+	var lost: String = cands[randi() % cands.size()]
+	levels[lost] -= 1
+	if (lost == "RIPPLE" or lost == "LASER") and levels[lost] <= 0:
+		levels[lost] = 0
+		weapon = "normal"
+	if lost == "FORCE":
+		shield = mini(shield, shield_max())
+	game.spawn_popup(position + fwd * 12.0, "-1 " + lost, Color("94b0c2"), 8)
+	Sfx.play("shield_hit", -4.0, 0.6, 0.0)
+	game.spawn_explosion(position, 1.0, "sparks")
+
+
+func _apply_power(slot: String) -> bool:
 	if slot_banned(slot):
 		return false
 	if slot == "RIPPLE" or slot == "LASER":
@@ -389,6 +480,8 @@ func _sync_options() -> void:
 
 
 func _wall_crash() -> void:
+	if nova > 0.0:
+		return
 	if shield > 0:
 		hit()   # el escudo absorbe el golpe (y te da un instante de invulnerabilidad)
 		Sfx.play("explode_small", -8.0, 0.7, 0.1)
@@ -568,7 +661,7 @@ func _fall_in_pit() -> void:
 
 
 func hit() -> void:
-	if not alive or invuln > 0.0:
+	if not alive or invuln > 0.0 or nova > 0.0:
 		return
 	if shield > 0:
 		shield -= 1
@@ -586,6 +679,9 @@ func hit() -> void:
 
 # ===================================================================== hiperespacio
 func start_warp() -> void:
+	if nova > 0.0:       # el salto termina la supernova sin penalidad
+		nova = 0.0
+		sprite.self_modulate = Color.WHITE
 	warping = true
 	warp_t = 0.0
 	invuln = 99.0
@@ -631,6 +727,9 @@ func respawn(pos: Vector2) -> void:
 	alive = true
 	visible = true
 	invuln = 2.5
+	nova = 0.0
+	sprite.scale = Vector2.ONE
+	sprite.self_modulate = Color.WHITE
 	reset_powers()
 	history.clear()
 	if buggy:
@@ -646,6 +745,14 @@ func _draw() -> void:
 	if warping:
 		_draw_warp()
 		return
+	if nova > 0.0:
+		var hue := fmod(t * 0.9, 1.0)
+		var a := 0.35 + 0.15 * sin(t * 25.0)
+		draw_circle(Vector2.ZERO, NOVA_AURA * (0.85 + 0.08 * sin(t * 14.0)), Color.from_hsv(hue, 0.6, 1.0, a * 0.35))
+		draw_arc(Vector2.ZERO, NOVA_AURA, 0.0, TAU, 28, Color.from_hsv(hue, 0.5, 1.0, a + 0.2), 1.5)
+		for i in 6:
+			var ang := t * 5.0 + TAU * i / 6.0
+			draw_circle(Vector2.from_angle(ang) * NOVA_AURA, 2.0, Color("fff4c2"))
 	# llama del motor: parpadea con largo aleatorio cada frame
 	var back := -fwd
 	var base := back * 7.0

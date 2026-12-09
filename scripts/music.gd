@@ -8,6 +8,8 @@ extends Node
 ## Los efectos (delay, reverb, paneo) los hace Godot en los buses: no cuestan casi nada.
 
 const Score = preload("res://scripts/music_score.gd")
+const Midi = preload("res://scripts/midi.gd")
+const MIDI_DIR := "res://assets/music/midi/%s.mid"
 const FALLBACK := "resistencia"
 const LAYER_AT := [0.0, 0.06, 0.32, 0.64]
 const LAYER_FADE := 0.10
@@ -46,6 +48,8 @@ var sustains: Array = []          # [jugador, id de nota, reloj de relevo, segun
 
 var playing := false
 var f: Dictionary = {}
+var song: Dictionary = {}         # partitura leída del .mid de la facción (vacía = se genera por código)
+var _midi_cache := {}
 var faction := ""
 var beat_len := 0.44
 var clock := 0.0
@@ -169,6 +173,12 @@ func _set_faction(fk: String) -> void:
 	faction = fk
 	f = Score.prepare(fk)
 	beat_len = 60.0 / float(f["bpm"])
+	# la partitura viene del archivo MIDI de la facción (editable); si no está, se genera por código
+	if not _midi_cache.has(fk):
+		_midi_cache[fk] = Midi.read(MIDI_DIR % fk)
+	song = _midi_cache[fk]
+	if not song.is_empty():
+		beat_len = 60.0 / float(song["bpm"])
 	# delay de corchea con puntillo, sincronizado con el tempo de la facción
 	var bi := AudioServer.get_bus_index("MusicClean")
 	var d := AudioServer.get_bus_effect(bi, 0) as AudioEffectDelay
@@ -199,8 +209,17 @@ func _enter(sec: String) -> void:
 	_load_bar()
 
 
+func _section_len(sec: String) -> int:
+	if not song.is_empty() and song["sections"].has(sec):
+		return (song["sections"][sec] as Array).size()
+	return int(Score.SECTION_LEN[sec])
+
+
 func _load_bar() -> void:
-	events = Score.bar(f, section, sec_bar, beat_len)
+	if not song.is_empty() and song["sections"].has(section) and sec_bar < _section_len(section):
+		events = (song["sections"][section][sec_bar] as Array).duplicate()
+	else:
+		events = Score.bar(f, section, sec_bar, beat_len)
 	events.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
 	ev_i = 0
 	current = "%s:%s:%s" % [mode, faction, section]
@@ -209,7 +228,7 @@ func _load_bar() -> void:
 ## Punto de enganche: al terminar cada compás se decide qué sigue (como los "hooks" de iMUSE).
 func _next_bar() -> void:
 	sec_bar += 1
-	var finished: bool = sec_bar >= int(Score.SECTION_LEN[section])
+	var finished: bool = sec_bar >= _section_len(section)
 	var urgent: bool = not queue.is_empty() and section in ["intro", "a", "b", "c", "boss", "after", "fill"] \
 			and queue[0] in ["fill", "stinger", "fall", "intro"]
 	if urgent or (finished and not queue.is_empty()):
