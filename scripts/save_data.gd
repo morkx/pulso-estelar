@@ -19,7 +19,7 @@ const UNLOCKS := [
 
 
 static func load_data() -> Dictionary:
-	var d := {"ranking": [], "best": 0, "last_name": "AAA"}
+	var d := {"ranking": [], "best": 0, "last_name": "AAA", "music_vol": 8, "sfx_vol": 8}
 	if not FileAccess.file_exists(PATH):
 		return d
 	var f := FileAccess.open(PATH, FileAccess.READ)

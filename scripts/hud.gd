@@ -102,6 +102,12 @@ func _draw() -> void:
 		if game.show_ranking:
 			_draw_ranking(-1)
 		return
+	if game.state == "options":
+		_draw_options()
+		return
+	if game.state == "about":
+		_draw_about()
+		return
 	if game.state == "name_entry":
 		_draw_name_entry()
 		return
@@ -403,7 +409,7 @@ func _draw_title() -> void:
 	_draw_logo_word("ESTELAR", SW / 2.0, 70.0, 4.0, 0.45)
 	if intro_t > 1.3:
 		_txt(Vector2(0, 116), "UN HOMENAJE A LOS MATAMARCIANOS DE LOS 80", 8, Color("94b0c2"), HORIZONTAL_ALIGNMENT_CENTER, SW)
-		var items := ["1 JUGADOR", "2 JUGADORES", "RANKING"]
+		var items: Array = game.TITLE_ITEMS
 		for i in items.size():
 			var sel: bool = i == game.title_sel
 			var label: String = items[i]
@@ -412,9 +418,9 @@ func _draw_title() -> void:
 			var col := Color("ffcd75") if sel else Color("566c86")
 			if sel and int(t * 4.0) % 2 == 0:
 				col = Color("f4f4f4")
-			_txt(Vector2(0, 138 + i * 15), label, 8 if not sel else 16, col, HORIZONTAL_ALIGNMENT_CENTER, SW)
+			_txt(Vector2(0, 134 + i * 13), label, 8 if not sel else 16, col, HORIZONTAL_ALIGNMENT_CENTER, SW)
 		if game.title_sel == 1:
-			_txt(Vector2(0, 200), "J1: FLECHAS + Z/X/C    J2: WASD + F/G/R    (O DOS JOYSTICKS)", 8, Color("94b0c2"), HORIZONTAL_ALIGNMENT_CENTER, SW)
+			_txt(Vector2(0, 208), "J1: FLECHAS + Z/X/C    J2: WASD + F/G/R    (O DOS JOYSTICKS)", 8, Color("94b0c2"), HORIZONTAL_ALIGNMENT_CENTER, SW)
 		_txt(Vector2(0, 226), "RÉCORD %08d" % int(game.save_d.get("best", 0)), 8, Color("ffcd75"), HORIZONTAL_ALIGNMENT_CENTER, SW)
 		_txt(Vector2(0, 237), "ARRIBA/ABAJO  ELEGIR    DISPARO  CONFIRMAR", 8, Color("566c86"), HORIZONTAL_ALIGNMENT_CENTER, SW)
 
@@ -506,3 +512,97 @@ func _draw_power_bar(p, x0: float, width: float, short: bool) -> void:
 			if on:
 				pc = Color("73eff7") if (active_weapon or not (slot == "RIPPLE" or slot == "LASER")) else Color("566c86")
 			draw_rect(Rect2(px + k * pw, rect.position.y + 11, pw - 2.0, 2), pc)
+
+
+
+# ===================================================================== opciones y "acerca de"
+const QR_MP := preload("res://assets/ui/qr_mercadopago.png")
+const QR_PAYPAL := preload("res://assets/ui/qr_paypal.png")
+
+
+func _menu(items: Array, sel_i: int, y0: float, step: float) -> void:
+	for i in items.size():
+		var sel: bool = i == sel_i
+		var label: String = items[i]
+		if sel:
+			label = "> " + label + " <"
+		var col := Color("ffcd75") if sel else Color("94b0c2")
+		if sel and int(t * 4.0) % 2 == 0:
+			col = Color("f4f4f4")
+		_txt(Vector2(0, y0 + i * step), label, 8, col, HORIZONTAL_ALIGNMENT_CENTER, SW)
+
+
+func _draw_options() -> void:
+	draw_rect(Rect2(0, 0, SW, 240), Color(0.06, 0.07, 0.12, 0.92))
+	_txt(Vector2(0, 34), "OPCIONES", 16, Color("ffcd75"), HORIZONTAL_ALIGNMENT_CENTER, SW)
+	var rows := [["MÚSICA", "music_vol"], ["EFECTOS DE SONIDO", "sfx_vol"], ["PANTALLA COMPLETA", ""], ["VOLVER", ""]]
+	for i in rows.size():
+		var y := 78.0 + i * 24.0 + (10.0 if i == 3 else 0.0)
+		var sel: bool = i == game.opt_sel
+		var col := Color("ffcd75") if sel else Color("94b0c2")
+		if sel and int(t * 4.0) % 2 == 0:
+			col = Color("f4f4f4")
+		if i == 3:
+			_txt(Vector2(0, y), "> VOLVER <" if sel else "VOLVER", 8, col, HORIZONTAL_ALIGNMENT_CENTER, SW)
+			continue
+		_txt(Vector2(40, y), ("> " if sel else "  ") + str(rows[i][0]), 8, col)
+		if rows[i][1] != "":
+			var v: int = int(game.save_d.get(rows[i][1], 8))
+			for k in 10:
+				var r := Rect2(176 + k * 10, y - 8, 8, 8)
+				draw_rect(r.grow(1), OUTLINE)
+				draw_rect(r, Color("73eff7") if k < v else Color("29366f"))
+			_txt(Vector2(282, y), str(v), 8, col)
+		else:
+			var on := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+			_txt(Vector2(176, y), "SÍ" if on else "NO", 8, col)
+	_txt(Vector2(0, 222), "ARRIBA/ABAJO ELEGIR    IZQ/DER AJUSTAR", 8, Color("566c86"), HORIZONTAL_ALIGNMENT_CENTER, SW)
+	_txt(Vector2(0, 234), "X (O BOTÓN B) VOLVER", 8, Color("566c86"), HORIZONTAL_ALIGNMENT_CENTER, SW)
+
+
+func _draw_about() -> void:
+	draw_rect(Rect2(0, 0, SW, 240), Color(0.06, 0.07, 0.12, 0.94))
+	var items: Array = game.ABOUT_PAGES[game.about_page]
+	match game.about_page:
+		"main":
+			_txt(Vector2(0, 24), "ACERCA DE PULSO ESTELAR", 16, Color("ffcd75"), HORIZONTAL_ALIGNMENT_CENTER, SW)
+			_txt(Vector2(0, 38), "Versión " + game.GAME_VERSION, 8, Color("566c86"), HORIZONTAL_ALIGNMENT_CENTER, SW)
+			var y := 54.0
+			for para in [
+				"Matamarcianos libre y gratuito, homenaje a Life Force, Alpha Mission y Terra Force y a las series de ciencia ficción. Naves, niveles, sonidos y música se generan por código.",
+				"Idea, diseño y criterio: Sebastián Valenzuela. Código escrito con asistencia de IA (Claude, de Anthropic). Hecho con Godot, software libre.",
+			]:
+				for line in _wrap(para, 296.0, 8):
+					_txt(Vector2(12, y), line, 8, Color("c2c3c7"))
+					y += 10.0
+				y += 5.0
+			_menu(items, game.about_sel, 162.0, 13.0)
+		"beer":
+			_txt(Vector2(0, 22), "¡CÓMPRAME UNA CERVEZA!", 16, Color("ffcd75"), HORIZONTAL_ALIGNMENT_CENTER, SW)
+			_txt(Vector2(0, 36), "Si el juego te gustó, podés invitarme una con el celular:", 8, Color("c2c3c7"), HORIZONTAL_ALIGNMENT_CENTER, SW)
+			var mp_sz := QR_MP.get_size() * 2.0
+			var pp_sz := QR_PAYPAL.get_size() * 2.0
+			var top := 46.0
+			var x_mp := SW * 0.27 - mp_sz.x / 2.0
+			var x_pp := SW * 0.73 - pp_sz.x / 2.0
+			draw_texture_rect(QR_MP, Rect2(Vector2(x_mp, top + (pp_sz.y - mp_sz.y) / 2.0), mp_sz), false)
+			draw_texture_rect(QR_PAYPAL, Rect2(Vector2(x_pp, top), pp_sz), false)
+			_txt(Vector2(SW * 0.27 - 60, top + pp_sz.y + 12), "MERCADO PAGO", 8, Color("73eff7"), HORIZONTAL_ALIGNMENT_CENTER, 120)
+			_txt(Vector2(SW * 0.27 - 60, top + pp_sz.y + 22), "(Uruguay)", 8, Color("566c86"), HORIZONTAL_ALIGNMENT_CENTER, 120)
+			_txt(Vector2(SW * 0.73 - 60, top + pp_sz.y + 12), "PAYPAL", 8, Color("73eff7"), HORIZONTAL_ALIGNMENT_CENTER, 120)
+			_txt(Vector2(SW * 0.73 - 60, top + pp_sz.y + 22), "(cualquier país)", 8, Color("566c86"), HORIZONTAL_ALIGNMENT_CENTER, 120)
+			_menu(items, game.about_sel, 186.0, 13.0)
+		"mail":
+			_txt(Vector2(0, 28), "BUZÓN DE SUGERENCIAS", 16, Color("ffcd75"), HORIZONTAL_ALIGNMENT_CENTER, SW)
+			var y := 52.0
+			for para in [
+				"¿Una idea para una nave, un nivel o una facción? ¿Encontraste un error? Contámelo.",
+				"Por GitHub queda a la vista de todos y podés seguir la respuesta (necesitás una cuenta). Por correo me llega directo.",
+			]:
+				for line in _wrap(para, 296.0, 8):
+					_txt(Vector2(12, y), line, 8, Color("c2c3c7"))
+					y += 10.0
+				y += 6.0
+			_txt(Vector2(0, y + 6), "sebadarva@gmail.com", 8, Color("73eff7"), HORIZONTAL_ALIGNMENT_CENTER, SW)
+			_menu(items, game.about_sel, 162.0, 13.0)
+	_txt(Vector2(0, 234), "DISPARO ABRIR    X (O BOTÓN B) VOLVER", 8, Color("566c86"), HORIZONTAL_ALIGNMENT_CENTER, SW)

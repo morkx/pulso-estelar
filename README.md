@@ -207,3 +207,36 @@ con su nombre cada 7,5 s (5,5 s en la última fase):
 
 Código: `enemy.gd` (`SPECIALS`, `_start_special`, `_update_special`) y las balas especiales
 `seek` / `mine` / `hatch` en `bullet.gd`. Los jefes de sectores "mixtos" usan la lanza fásica.
+
+## Música interactiva (estilo iMUSE)
+
+Post-rock instrumental movido (136 BPM) tocado **en vivo** por un secuenciador, como el iMUSE de
+LucasArts: el juego guarda una partitura (`scripts/music_score.gd`) y un banco de 17 instrumentos
+cortos (`assets/music/inst`, ~240 KB en total), no pistas grabadas.
+
+- **Sector:** avanza por secciones (intro → bajo y hi-hat → batería y cuerdas → guitarras y melodía, que
+  se repite). Los cambios caen siempre al final de un compás.
+- **Jefe:** al aparecer, la música termina el compás, toca un puente (redoble, subida de ruido) y entra
+  el tema del jefe. Tiene 4 capas que se activan a tempo según el daño: 6 % hi-hat, caja y guitarra en
+  trémolo; 32 % guitarras sucias y bombo; 64 % melodía, platillos y doble bombo.
+- **Jefe destruido:** acorde final con platillo y explosión grave, y después calma hasta el próximo sector.
+- **Sin jugadores vivos:** se calla la batería y las guitarras hasta que alguien reaparece.
+- **Game over:** cierre grave y silencio.
+
+Delay, reverb y paneo los hacen los buses de Godot. Código: `scripts/music.gd` (autoload `Music`).
+Regenerar los instrumentos: `python3 tools/gen_instruments.py`. Para escuchar una partida simulada:
+`godot --path . --write-movie demo.avi --fixed-fps 15 res://tools/music_demo.tscn`.
+Cada facción tiene su partitura, con su tonalidad, tempo y estilo de batería, guitarras y arpegio
+(`FACTIONS` en `scripts/music_score.gd`). Las melodías que no están escritas a mano se generan a partir
+de la armonía y la escala de la facción, siempre iguales. Muestrario de todas:
+`godot --path . --write-movie medley.avi --fixed-fps 15 res://tools/music_medley.tscn`.
+`tools/gen_music.py` contiene los sintetizadores que usa `gen_instruments.py`.
+
+## Opciones y "Acerca de..."
+
+Desde la pantalla de título:
+
+- **Opciones:** volumen de música y de efectos (0 a 10, se guardan) y pantalla completa.
+- **Acerca de...:** créditos, código fuente, **buzón de sugerencias** (GitHub Issues o correo) y
+  **¡Cómprame una cerveza!**, con códigos QR de Mercado Pago y PayPal para escanear con el celular
+  (`assets/ui/qr_*.png`, los mismos enlaces de brew-libre).

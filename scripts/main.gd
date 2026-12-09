@@ -96,7 +96,22 @@ var show_ranking := false
 var magnet_radius := 56.0
 var lunar: Node2D
 var touch: CanvasLayer
-var title_sel := 0          # 0 = JUGAR, 1 = RANKING
+var title_sel := 0          # ver TITLE_ITEMS
+const TITLE_ITEMS := ["1 JUGADOR", "2 JUGADORES", "RANKING", "OPCIONES", "ACERCA DE..."]
+const GAME_VERSION := "1.0 · 12/2026"
+const URL_SOURCE := "https://github.com/morkx/pulso-estelar"
+const URL_ISSUE := "https://github.com/morkx/pulso-estelar/issues/new?labels=sugerencia&title=Sugerencia%3A%20&body=Contanos%20tu%20idea%2C%20un%20error%20que%20encontraste%20o%20lo%20que%20quieras.%0A%0A"
+const URL_MAIL := "mailto:sebadarva@gmail.com?subject=Pulso%20Estelar%20-%20sugerencia"
+const URL_MP := "https://link.mercadopago.com.uy/svalenztech"
+const URL_PAYPAL := "https://www.paypal.com/donate/?business=S3NTS4TC4Z8MQ&no_recurring=0&currency_code=USD"
+const ABOUT_PAGES := {
+	"main": ["CÓMPRAME UNA CERVEZA", "BUZÓN DE SUGERENCIAS", "CÓDIGO FUENTE", "VOLVER"],
+	"beer": ["ABRIR MERCADO PAGO", "ABRIR PAYPAL", "VOLVER"],
+	"mail": ["ESCRIBIR EN GITHUB", "ENVIAR UN CORREO", "VOLVER"],
+}
+var opt_sel := 0
+var about_page := "main"
+var about_sel := 0
 var title_t := 0.0
 var title_ships: Array = [] # naves decorativas de la presentación [textura, pos, vel]
 var smoke := false          # prueba automática (CI): godot --headless -- --smoke
@@ -112,6 +127,7 @@ func _ready() -> void:
 	randomize()
 	save_d = SaveData.load_data()
 	smoke = OS.get_cmdline_user_args().has("--smoke")
+	_apply_volumes()
 
 	bg = Background.new()
 	bg.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -204,6 +220,14 @@ func new_game() -> void:
 func _smoke_run() -> void:
 	print("SMOKE: presentación")
 	await get_tree().create_timer(1.5).timeout
+	_open_options()
+	await get_tree().create_timer(0.3).timeout
+	_open_about()
+	for pg in ["main", "beer", "mail"]:
+		about_page = pg
+		await get_tree().create_timer(0.3).timeout
+	print("SMOKE: opciones y acerca de")
+	_back_to_title()
 	coop = true
 	_open_select()
 	select_phase = "ship"
@@ -247,6 +271,11 @@ func _smoke_run() -> void:
 		boss._start_special()
 		print("SMOKE: especial %s" % fk)
 		await get_tree().create_timer(3.0).timeout
+	# música del jefe: forzar daño para que entren todas las capas
+	if boss != null and is_instance_valid(boss):
+		boss.hp = boss.max_hp * 0.5
+		await get_tree().create_timer(2.5).timeout
+		print("SMOKE: música %s  intensidad=%.2f" % [Music.current, Music.shown])
 	# salto al hiperespacio
 	print("SMOKE: hiperespacio")
 	await _hyperspace_jump()
@@ -258,6 +287,7 @@ func _smoke_run() -> void:
 func _open_title() -> void:
 	level_token += 1
 	state = "title"
+	Music.play_title()
 	title_sel = 0
 	title_t = 0.0
 	show_ranking = false
@@ -311,7 +341,8 @@ func _update_title(delta: float) -> void:
 	elif title_t > 10.0:
 		show_ranking = false
 	if Input.is_action_just_pressed("move_up") or Input.is_action_just_pressed("move_down"):
-		title_sel = (title_sel + (2 if Input.is_action_just_pressed("move_up") else 1)) % 3
+		var n_items := TITLE_ITEMS.size()
+		title_sel = (title_sel + (n_items - 1 if Input.is_action_just_pressed("move_up") else 1)) % n_items
 		title_t = 1.0
 		show_ranking = false
 		Sfx.play("select", -6.0, 1.0, 0.0)
@@ -326,10 +357,109 @@ func _update_title(delta: float) -> void:
 			Juice.flash(Color(1, 1, 1, 0.7), 0.3)
 			Juice.shake(0.5)
 			_open_select()
+		elif title_sel == 3:
+			_open_options()
+		elif title_sel == 4:
+			_open_about()
 		else:
 			show_ranking = true
 			title_t = 1.0
 			Sfx.play("select", -6.0, 1.2, 0.0)
+
+
+# ===================================================================== opciones
+func _apply_volumes() -> void:
+	for pair in [["Music", "music_vol"], ["SFX", "sfx_vol"]]:
+		var idx := AudioServer.get_bus_index(pair[0])
+		if idx == -1:
+			continue
+		var v: float = clampf(float(save_d.get(pair[1], 8)), 0.0, 10.0)
+		AudioServer.set_bus_mute(idx, v <= 0.0)
+		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(v, 0.01) / 10.0))
+
+
+func _open_options() -> void:
+	state = "options"
+	opt_sel = 0
+	Sfx.play("select", -6.0, 1.2, 0.0)
+
+
+func _back_to_title() -> void:
+	state = "title"
+	title_t = 1.0
+	show_ranking = false
+	Sfx.play("select", -6.0, 0.8, 0.0)
+
+
+func _update_options() -> void:
+	var rows := 4
+	if Input.is_action_just_pressed("move_up") or Input.is_action_just_pressed("move_down"):
+		opt_sel = (opt_sel + (rows - 1 if Input.is_action_just_pressed("move_up") else 1)) % rows
+		Sfx.play("select", -6.0, 1.0, 0.0)
+	var dir := 0
+	if Input.is_action_just_pressed("move_left"):
+		dir = -1
+	elif Input.is_action_just_pressed("move_right"):
+		dir = 1
+	var key := "music_vol" if opt_sel == 0 else ("sfx_vol" if opt_sel == 1 else "")
+	if key != "" and dir != 0:
+		save_d[key] = clampi(int(save_d.get(key, 8)) + dir, 0, 10)
+		_apply_volumes()
+		Sfx.play("capsule" if key == "sfx_vol" else "select", -4.0, 1.0, 0.0)
+	var confirm := Input.is_action_just_pressed("fire") or Input.is_action_just_pressed("pause")
+	if opt_sel == 2 and (confirm or dir != 0):
+		if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		else:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	if (opt_sel == 3 and confirm) or Input.is_action_just_pressed("power"):
+		SaveData.save(save_d)
+		_back_to_title()
+
+
+func _open_about() -> void:
+	state = "about"
+	about_page = "main"
+	about_sel = 0
+	Sfx.play("select", -6.0, 1.2, 0.0)
+
+
+func _update_about() -> void:
+	var items: Array = ABOUT_PAGES[about_page]
+	if Input.is_action_just_pressed("move_up") or Input.is_action_just_pressed("move_down"):
+		about_sel = (about_sel + (items.size() - 1 if Input.is_action_just_pressed("move_up") else 1)) % items.size()
+		Sfx.play("select", -6.0, 1.0, 0.0)
+	var back := Input.is_action_just_pressed("power")
+	if Input.is_action_just_pressed("fire") or Input.is_action_just_pressed("pause"):
+		var item: String = items[about_sel]
+		match item:
+			"CÓMPRAME UNA CERVEZA":
+				about_page = "beer"
+				about_sel = 0
+				Sfx.play("powerup", -6.0, 1.0, 0.0)
+			"BUZÓN DE SUGERENCIAS":
+				about_page = "mail"
+				about_sel = 0
+				Sfx.play("select", -6.0, 1.2, 0.0)
+			"CÓDIGO FUENTE":
+				OS.shell_open(URL_SOURCE)
+			"ABRIR MERCADO PAGO":
+				OS.shell_open(URL_MP)
+			"ABRIR PAYPAL":
+				OS.shell_open(URL_PAYPAL)
+			"ESCRIBIR EN GITHUB":
+				OS.shell_open(URL_ISSUE)
+			"ENVIAR UN CORREO":
+				OS.shell_open(URL_MAIL)
+			"VOLVER":
+				back = true
+	if back:
+		if about_page == "main":
+			_back_to_title()
+		else:
+			about_sel = ABOUT_PAGES["main"].find("CÓMPRAME UNA CERVEZA" if about_page == "beer" else "BUZÓN DE SUGERENCIAS")
+			about_page = "main"
+			Sfx.play("select", -6.0, 0.8, 0.0)
 
 
 # ===================================================================== ranking
@@ -570,6 +700,7 @@ func start_level(i: int) -> void:
 		side = Vector2.RIGHT
 	scroll_speed = level["scroll"]
 	_clear_entities()
+	Music.play_level(str(level.get("faction", "")))
 	bg.setup(level, fwd)
 	RenderingServer.set_default_clear_color(Color(level.get("bg_color", "1a1c2c")))
 	if is_lunar():
@@ -753,11 +884,26 @@ func _process(delta: float) -> void:
 	if state == "select":
 		_update_select(delta)
 		return
+	if state == "options":
+		_update_options()
+		return
+	if state == "about":
+		_update_about()
+		return
 	if Input.is_action_just_pressed("pause") and not (state in ["gameover", "name_entry", "ranking", "title"]):
 		get_tree().paused = not get_tree().paused
 		Sfx.play("select", -6.0, 0.8)
 	if get_tree().paused:
 		return
+	# la música del jefe se intensifica con el daño que le causás
+	if boss != null and is_instance_valid(boss) and state == "boss":
+		Music.set_intensity(1.0 - boss.hp / boss.max_hp)
+	# si no queda nadie vivo (muerte en solitario o ambos caídos) se calla el ritmo hasta reaparecer
+	var anyone := false
+	for p in players():
+		if p.alive:
+			anyone = true
+	Music.set_calm(not anyone)
 
 	if state == "name_entry":
 		_update_name_entry(delta)
@@ -1207,8 +1353,10 @@ func on_boss_phase(_b) -> void:
 
 func on_boss_killed(b) -> void:
 	if level.get("bg", "") == "station":
+		Music.set_intensity(1.0)   # la huida por los túneles, a todo volumen
 		_station_destroyed(b)
 		return
+	Music.boss_end()
 	state = "boss_dead"
 	var tok := level_token
 	chain += 10
@@ -1322,6 +1470,7 @@ func _station_destroyed(b) -> void:
 	var bonus := 50000 * (loop + 1)
 	add_score(bonus)
 	state = "clear"
+	Music.boss_end()
 	hud.banner("¡ESTACIÓN DESTRUIDA!", 4.0, false, "MISIÓN CUMPLIDA  ·  +%d" % bonus)
 	Sfx.play_delayed("stage_clear", 1.0, -2.0, 1.0)
 	await get_tree().create_timer(3.5, false).timeout
@@ -1364,6 +1513,7 @@ func _hyperspace_jump() -> void:
 
 func _start_boss() -> void:
 	state = "boss_warning"
+	Music.boss_start(str(level.get("faction", "")))
 	hud.banner("¡ ADVERTENCIA !", 2.6, true)
 	Sfx.play("alarm", -3.0, 1.0, 0.0)
 	var tok := level_token
@@ -1413,6 +1563,7 @@ func on_player_killed(p) -> void:
 			hud.banner("SIN VIDAS EN EL EQUIPO: J%d FUERA" % p.pid, 1.8)
 			return
 		state = "gameover"
+		Music.game_over()
 		hud.banner("GAME OVER", 2.2)
 		await get_tree().create_timer(2.2, false).timeout
 		if tok != level_token:
