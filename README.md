@@ -212,7 +212,7 @@ Código: `enemy.gd` (`SPECIALS`, `_start_special`, `_update_special`) y las bala
 
 Post-rock instrumental movido (136 BPM) tocado **en vivo** por un secuenciador, como el iMUSE de
 LucasArts: el juego guarda una partitura (`scripts/music_score.gd`) y un banco de 17 instrumentos
-cortos (`assets/music/inst`, ~240 KB en total), no pistas grabadas.
+cortos (`assets/music/inst`, WAV sin comprimir, ~2 MB: no hay que decodificar nada al tocar), no pistas grabadas.
 
 - **Sector:** avanza por secciones (intro → bajo y hi-hat → batería y cuerdas → guitarras y melodía, que
   se repite). Los cambios caen siempre al final de un compás.

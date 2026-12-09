@@ -5,7 +5,7 @@ La música no se guarda como audio: el juego toca una partitura (scripts/music_s
 disparando estas muestras cortas a la altura justa. Todo el banco pesa unos pocos cientos de KB.
 
 Uso:  python3 tools/gen_instruments.py
-Salida: assets/music/inst/*.ogg (mono)
+Salida: assets/music/inst/*.wav (mono, 32 kHz)
 """
 import os
 import subprocess
@@ -44,12 +44,13 @@ def tt(s):
     return g.tt(s)
 
 
-def save(name, x, q=3):
+def save(name, x):
+    """WAV mono 32 kHz sin comprimir: el juego lo reproduce sin decodificar (barato en la web)."""
     tmp = "/tmp/_inst.wav"
     wavfile.write(tmp, SR, (np.clip(x, -1, 1) * 32767).astype(np.int16))
-    path = os.path.join(OUT, name + ".ogg")
+    path = os.path.join(OUT, name + ".wav")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", tmp, "-ac", "1", "-ar", "32000",
-                    "-c:a", "libvorbis", "-q:a", str(q), path], check=True)
+                    "-c:a", "pcm_s16le", path], check=True)
     return os.path.getsize(path)
 
 

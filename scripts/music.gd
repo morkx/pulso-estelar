@@ -64,18 +64,22 @@ var intensity := 0.0              # daño al jefe pedido por el juego
 var shown := 0.0
 var calm := false                 # no queda nadie vivo: se calla el ritmo
 var current := ""
+var _last_us := 0
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_buses()
 	for k in INST.keys():
-		var path := "res://assets/music/inst/%s.ogg" % k
+		# WAV sin comprimir: no hay que decodificar nada al tocar (clave en la web, sin hilos)
+		var path := "res://assets/music/inst/%s.wav" % k
 		if ResourceLoader.exists(path):
-			var st := load(path) as AudioStreamOggVorbis
+			var st := load(path) as AudioStreamWAV
 			if st != null:
-				st.loop = bool(INST[k][2])
-				st.loop_offset = 0.0
+				if bool(INST[k][2]):
+					st.loop_mode = AudioStreamWAV.LOOP_FORWARD
+					st.loop_begin = 0
+					st.loop_end = int(st.get_length() * st.mix_rate)
 				streams[k] = st
 	for ch in CHANNELS.keys():
 		var arr: Array[AudioStreamPlayer] = []
@@ -185,6 +189,7 @@ func _start(fk: String, m: String, sec: String) -> void:
 	playing = true
 	clock = 0.0
 	bar_start = 0.05
+	_last_us = Time.get_ticks_usec()
 	_enter(sec)
 
 
@@ -234,7 +239,7 @@ func _process(delta: float) -> void:
 	shown = move_toward(shown, intensity, rate * delta)
 	if not playing:
 		return
-	clock += delta / maxf(Engine.time_scale, 0.01)    # la cámara lenta no frena la música
+	clock += _real_delta(delta)
 	var guard := 0
 	while playing and guard < 400:
 		guard += 1
@@ -253,6 +258,17 @@ func _process(delta: float) -> void:
 			continue
 		break
 	_update_sustains()
+
+
+## Tiempo real transcurrido: la música no depende del hitstop ni de la cámara lenta del juego.
+## (Al grabar con --write-movie el tiempo es simulado, así que ahí se usa el delta del cuadro.)
+func _real_delta(delta: float) -> float:
+	var now := Time.get_ticks_usec()
+	var dt := (now - _last_us) / 1000000.0
+	_last_us = now
+	if Engine.get_write_movie_path() != "":
+		return delta / maxf(Engine.time_scale, 0.01)
+	return clampf(dt, 0.0, 0.5)
 
 
 func _layer_gain(layer: int) -> float:
@@ -372,7 +388,14 @@ func _setup_buses() -> void:
 		var lim := AudioEffectHardLimiter.new()
 		lim.ceiling_db = -1.5
 		AudioServer.add_bus_effect(m, lim)
-	var c := _bus("MusicClean", "Music")
+	# solo dos reverbs (una amplia y una corta), compartidas: la mezcla en la web cuesta menos
+	var pad := _bus("MusicPad", "Music")
+	if AudioServer.get_bus_effect_count(pad) == 0:
+		AudioServer.add_bus_effect(pad, _reverb(0.85, 0.38, 0.45))
+	var dr := _bus("MusicDrums", "Music")
+	if AudioServer.get_bus_effect_count(dr) == 0:
+		AudioServer.add_bus_effect(dr, _reverb(0.5, 0.16))
+	var c := _bus("MusicClean", "MusicPad")
 	if AudioServer.get_bus_effect_count(c) == 0:
 		var d := AudioEffectDelay.new()
 		d.dry = 1.0
@@ -386,20 +409,11 @@ func _setup_buses() -> void:
 		d.feedback_level_db = -12.0
 		d.feedback_lowpass = 4000.0
 		AudioServer.add_bus_effect(c, d)
-		AudioServer.add_bus_effect(c, _reverb(0.75, 0.3))
-	var pad := _bus("MusicPad", "Music")
-	if AudioServer.get_bus_effect_count(pad) == 0:
-		AudioServer.add_bus_effect(pad, _reverb(0.9, 0.4, 0.4))
-	var dist := _bus("MusicDist", "Music")
-	if AudioServer.get_bus_effect_count(dist) == 0:
-		AudioServer.add_bus_effect(dist, _reverb(0.55, 0.18))
+	_bus("MusicDist", "MusicDrums")
 	for side in [["MusicDistL", -0.7], ["MusicDistR", 0.7]]:
 		var sb := _bus(side[0], "MusicDist")
 		if AudioServer.get_bus_effect_count(sb) == 0:
 			var pn := AudioEffectPanner.new()
 			pn.pan = side[1]
 			AudioServer.add_bus_effect(sb, pn)
-	var dr := _bus("MusicDrums", "Music")
-	if AudioServer.get_bus_effect_count(dr) == 0:
-		AudioServer.add_bus_effect(dr, _reverb(0.45, 0.15))
 	_bus("MusicLow", "Music")
