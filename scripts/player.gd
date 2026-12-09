@@ -43,6 +43,15 @@ var muzzle := 0.0
 var bank := 0.0
 var t := 0.0
 var scrape_cd := 0.0
+var autofire := false   # sólo para la prueba automática
+
+# vehículo lunar
+var buggy := false
+var vy := 0.0
+var on_ground := true
+var throttle := 0.0
+const BUGGY_GROUND_OFF := 8.0     # el centro del vehículo va 8 px sobre el suelo
+const WHEELS := [-8.0, 0.0, 8.0]
 
 
 func _ready() -> void:
@@ -146,6 +155,10 @@ func _process(delta: float) -> void:
 	t += delta
 	if not alive:
 		return
+	if buggy:
+		_buggy(delta)
+		queue_redraw()
+		return
 	var inp := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	position += inp * speed() * delta
 	position.x = clampf(position.x, 8.0, MAX_X - 8.0)
@@ -201,7 +214,7 @@ func _process(delta: float) -> void:
 	missile_cd -= delta
 	muzzle -= delta
 	invuln -= delta
-	if Input.is_action_pressed("fire"):
+	if Input.is_action_pressed("fire") or autofire:
 		if fire_cd <= 0.0:
 			_fire()
 		if levels["MISSILE"] > 0 and missile_cd <= 0.0:
@@ -340,6 +353,113 @@ func _wall_crash() -> void:
 	hit()
 
 
+# ===================================================================== vehículo lunar
+## Activa/desactiva el modo vehículo (la etapa lunar).
+func set_buggy(on: bool) -> void:
+	buggy = on
+	vy = 0.0
+	on_ground = false
+	throttle = 0.0
+	if on:
+		sprite.texture = model.get("buggy_tex", sprite.texture)
+		sprite.rotation = 0.0
+		sprite.scale = Vector2.ONE
+		for o in option_nodes:
+			o.visible = false
+	else:
+		_apply_view()
+		for o in option_nodes:
+			o.visible = true
+	history.clear()
+
+
+func _buggy(delta: float) -> void:
+	var lun = game.lunar
+	# acelerar / frenar: cambia la velocidad del scroll y la posición en pantalla
+	var ix := Input.get_axis("move_left", "move_right")
+	throttle = move_toward(throttle, ix, 2.5 * delta)
+	game.scroll_speed = 55.0 + throttle * 35.0 + levels["SPEED"] * 5.0
+	position.x = lerpf(position.x, 92.0 + throttle * 50.0, 2.5 * delta)
+
+	var gy: float = lun.ground_y(position.x)
+	var jump := Input.is_action_just_pressed("jump") or Input.is_action_just_pressed("move_up")
+	if on_ground:
+		if jump:
+			vy = -215.0
+			on_ground = false
+			Sfx.play("jump", -6.0, 1.0, 0.05)
+		elif gy > 1.0e8:
+			on_ground = false   # se terminó el suelo: cae
+			vy = 10.0
+		else:
+			position.y = gy - BUGGY_GROUND_OFF
+			# inclinación según la pendiente
+			var g1: float = lun.ground_y(position.x - 6.0)
+			var g2: float = lun.ground_y(position.x + 6.0)
+			if g1 < 1.0e8 and g2 < 1.0e8:
+				sprite.rotation = lerpf(sprite.rotation, atan2(g2 - g1, 12.0), 10.0 * delta)
+	if not on_ground:
+		vy += 520.0 * delta
+		position.y += vy * delta
+		sprite.rotation = lerpf(sprite.rotation, clampf(vy * 0.0012, -0.25, 0.25), 6.0 * delta)
+		if vy > 0.0 and gy < 1.0e8 and position.y >= gy - BUGGY_GROUND_OFF:
+			position.y = gy - BUGGY_GROUND_OFF
+			on_ground = true
+			Sfx.play("land", -8.0, 1.0, 0.1)
+			Juice.shake(0.06)
+			game.spawn_explosion(position + Vector2(0, 7), 0.25, "smoke")
+		elif position.y > 232.0:
+			_fall_in_pit()
+			return
+
+	fire_cd -= delta
+	muzzle -= delta
+	invuln -= delta
+	if shield < shield_max() and float(_m("regen_time", 0.0)) > 0.0:
+		shield_regen += delta
+		if shield_regen >= float(_m("regen_time", 9.0)):
+			shield_regen = 0.0
+			shield += 1
+	if (Input.is_action_pressed("fire") or autofire) and fire_cd <= 0.0:
+		_buggy_fire()
+	modulate.a = 0.3 if (invuln > 0.0 and int(t * 20.0) % 2 == 0) else 1.0
+
+
+## Dispara a la vez hacia adelante (alcance corto) y hacia arriba.
+func _buggy_fire() -> void:
+	var rate: float = float(_m("rate", 1.0))
+	var dmg: float = float(_m("dmg", 1.0))
+	fire_cd = 0.16 * rate
+	var reach := 2.0 if game.boss != null else 0.5      # contra el jefe, alcance largo
+	var gun := position + Vector2(12, -1).rotated(sprite.rotation)
+	if weapon == "laser":
+		game.spawn_player_bullet("laser", gun + Vector2(10, 0), Vector2(520, 0), {"dmg": dmg, "life": reach * 0.6})
+	else:
+		game.spawn_player_bullet("shot", gun, Vector2(340, 0), {"dmg": dmg, "life": reach})
+	var up := position + Vector2(-3, -10)
+	game.spawn_player_bullet("shot", up, Vector2(0, -320), {"dmg": dmg})
+	if weapon == "ripple" or levels["RIPPLE"] >= 2:
+		for a in [-0.28, 0.28]:
+			game.spawn_player_bullet("shot", up, Vector2(0, -300).rotated(a), {"dmg": dmg})
+	muzzle = 0.04
+	Sfx.play("shoot", -13.0, 0.9, 0.1)
+
+
+func _fall_in_pit() -> void:
+	if shield > 0 or invuln > 0.0:
+		# el escudo (o la gracia al reaparecer) te rescata con un salto
+		if invuln <= 0.0:
+			shield -= 1
+			Sfx.play("shield_hit", -3.0)
+			invuln = 0.8
+		vy = -320.0
+		position.y = 228.0
+		Juice.shake(0.3)
+		return
+	Sfx.play("explode_med", -2.0, 0.7, 0.0)
+	_die()
+
+
 func hit() -> void:
 	if not alive or invuln > 0.0:
 		return
@@ -354,6 +474,10 @@ func hit() -> void:
 		if levels["FORCE"] >= 4:
 			game.shockwave(position, 85.0)
 		return
+	_die()
+
+
+func _die() -> void:
 	alive = false
 	visible = false
 	for o in option_nodes:
@@ -368,10 +492,15 @@ func respawn(pos: Vector2) -> void:
 	invuln = 2.5
 	reset_powers()
 	history.clear()
+	if buggy:
+		set_buggy(true)
 
 
 func _draw() -> void:
 	if not alive:
+		return
+	if buggy:
+		_draw_buggy()
 		return
 	# llama del motor: parpadea con largo aleatorio cada frame
 	var back := -fwd
@@ -392,3 +521,25 @@ func _draw() -> void:
 		for i in shield:
 			var a := t * 3.0 + TAU * i / maxf(1.0, shield)
 			draw_rect(Rect2((Vector2.from_angle(a) * r).round() - Vector2.ONE, Vector2(2, 2)), Color("73eff7"))
+
+
+## Ruedas con suspensión: cada una se apoya en el suelo que tiene debajo y gira según el avance.
+func _draw_buggy() -> void:
+	var lun = game.lunar
+	var spin: float = float(lun.world_x) * 0.25
+	for wx in WHEELS:
+		var off: float = wx
+		var wy := 6.0
+		if on_ground:
+			var gy: float = lun.ground_y(position.x + off)
+			if gy < 1.0e8:
+				wy = clampf(gy - position.y - 3.0, 3.0, 8.0)
+		var c := Vector2(off, wy)
+		draw_circle(c, 3.5, Color("1a1c2c"))
+		draw_circle(c, 2.5, Color("566c86"))
+		draw_line(c, c + Vector2.from_angle(spin + off) * 2.5, Color("94b0c2"), 1.0)
+	if muzzle > 0.0:
+		draw_circle(Vector2(13, -1), 2.5, Color("f4f4f4"))
+		draw_circle(Vector2(-3, -11), 2.0, Color("ffcd75"))
+	if shield > 0:
+		draw_arc(Vector2.ZERO, 13.0, 0.0, TAU, 20, Color(0.45, 0.94, 0.97, 0.45 + 0.2 * sin(t * 20.0)), 1.0)

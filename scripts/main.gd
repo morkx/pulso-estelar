@@ -22,6 +22,7 @@ const Background := preload("res://scripts/background.gd")
 const Hud := preload("res://scripts/hud.gd")
 const LevelGen := preload("res://scripts/level_gen.gd")
 const SaveData := preload("res://scripts/save_data.gd")
+const Lunar := preload("res://scripts/lunar.gd")
 const SpriteGen := preload("res://scripts/sprite_gen.gd")
 
 ## 0 = semilla aleatoria en cada partida. Poné un número para repetir siempre el mismo juego.
@@ -85,6 +86,11 @@ var new_rank := -1
 var new_unlocks: Array = []
 var show_ranking := false
 var magnet_radius := 56.0
+var lunar: Node2D
+var title_sel := 0          # 0 = JUGAR, 1 = RANKING
+var title_t := 0.0
+var title_ships: Array = [] # naves decorativas de la presentación [textura, pos, vel]
+var smoke := false          # prueba automática (CI): godot --headless -- --smoke
 var chain_bonus := 0
 
 var squads := {}
@@ -96,10 +102,16 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	randomize()
 	save_d = SaveData.load_data()
+	smoke = OS.get_cmdline_user_args().has("--smoke")
 
 	bg = Background.new()
 	bg.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(bg)
+
+	lunar = Lunar.new()
+	lunar.game = self
+	lunar.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(lunar)
 
 	world = Node2D.new()
 	world.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -158,7 +170,113 @@ func new_game() -> void:
 	loop = 0
 	can_restart = false
 	run_seed = FIXED_SEED if FIXED_SEED != 0 else randi_range(1, 99999)
+	_open_title()
+	if smoke:
+		_smoke_run()
+
+
+# ===================================================================== prueba automática
+## Recorre presentación, selección y los 5 sectores (con su jefe) con la nave invulnerable y
+## disparando sola. La usa el workflow de GitHub para detectar errores antes de publicar.
+func _smoke_run() -> void:
+	print("SMOKE: presentación")
+	await get_tree().create_timer(1.5).timeout
 	_open_select()
+	select_phase = "ship"
+	models = SpriteGen.player_models(run_seed, chosen_faction())
+	print("SMOKE: selección")
+	await get_tree().create_timer(1.0).timeout
+	var fks: Array = SpriteGen.FACTIONS.keys()
+	for k in LevelGen.count():
+		var ms: Array = SpriteGen.player_models(run_seed + k, fks[k % fks.size()])
+		player.set_model(ms[k % ms.size()])
+		lives = 99
+		start_level(k)
+		player.respawn(player.position)
+		player.invuln = 9999.0
+		player.autofire = true
+		print("SMOKE: sector %d  %s  (%s)" % [k + 1, level["name"], level.get("faction", "")])
+		await get_tree().create_timer(6.0).timeout
+		if boss == null:
+			_start_boss()
+		await get_tree().create_timer(5.0).timeout
+	print("SMOKE OK")
+	get_tree().quit()
+
+
+# ===================================================================== presentación
+func _open_title() -> void:
+	level_token += 1
+	state = "title"
+	title_sel = 0
+	title_t = 0.0
+	show_ranking = false
+	_clear_entities()
+	lunar.stop()
+	player.alive = false
+	player.visible = false
+	var menu_bg: Dictionary = LevelGen.THEMES[3].duplicate()
+	menu_bg["seed"] = run_seed
+	fwd = Vector2.RIGHT
+	side = Vector2.DOWN
+	bg.setup(menu_bg, fwd)
+	bg.speed = 90.0
+	RenderingServer.set_default_clear_color(Color("0e0f1a"))
+	hud.banner("", 0.0)
+	hud.title_intro()
+	# naves de todas las facciones cruzando la pantalla
+	title_ships.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = run_seed
+	var keys: Array = SpriteGen.FACTIONS.keys()
+	for k in 7:
+		var fk: String = keys[rng.randi() % keys.size()]
+		var tex: Texture2D = SpriteGen.faction_side(rng, fk, "light" if rng.randf() < 0.6 else "heavy", 18, 12)
+		title_ships.append([tex, Vector2(rng.randf_range(-40.0, 360.0), rng.randf_range(150.0, 215.0)),
+			rng.randf_range(40.0, 110.0)])
+
+
+func _update_title(delta: float) -> void:
+	title_t += delta
+	for s in title_ships:
+		var p: Vector2 = s[1]
+		var v: float = s[2]
+		p.x += v * delta
+		p.y += sin(title_t * 2.0 + p.x * 0.02) * 6.0 * delta
+		if p.x > 360.0:
+			p.x = -40.0
+		elif p.x < -40.0:
+			p.x = 360.0
+		s[1] = p
+	# de vez en cuando, una explosión lejana (pura decoración)
+	if randf() < delta * 0.5:
+		spawn_explosion(Vector2(randf_range(20.0, 300.0), randf_range(140.0, 215.0)), randf_range(0.6, 1.4))
+	if title_t < 0.8:
+		return
+	# modo demostración: alterna presentación y ranking si nadie toca nada
+	if int(title_t) % 16 >= 10 and title_t > 10.0:
+		show_ranking = true
+	elif title_t > 10.0:
+		show_ranking = false
+	if Input.is_action_just_pressed("move_up") or Input.is_action_just_pressed("move_down"):
+		title_sel = 1 - title_sel
+		title_t = 1.0
+		show_ranking = false
+		Sfx.play("select", -6.0, 1.0, 0.0)
+	elif Input.is_action_just_pressed("fire") or Input.is_action_just_pressed("pause"):
+		if show_ranking:
+			show_ranking = false
+			title_t = 1.0
+			return
+		if title_sel == 0:
+			Sfx.play("explode_big", -4.0, 1.0, 0.0)
+			Juice.flash(Color(1, 1, 1, 0.7), 0.3)
+			Juice.shake(0.5)
+			_open_select()
+		else:
+			show_ranking = true
+			title_t = 1.0
+			Sfx.play("select", -6.0, 1.2, 0.0)
 
 
 # ===================================================================== ranking
@@ -234,7 +352,7 @@ func _open_select() -> void:
 	faction_idx = clampi(faction_idx, 0, faction_keys.size() - 1)
 	show_ranking = false
 	select_t = 0.0
-	var menu_bg: Dictionary = LevelGen.THEMES[2].duplicate()
+	var menu_bg: Dictionary = LevelGen.THEMES[3].duplicate()   # espacio
 	menu_bg["seed"] = run_seed
 	fwd = Vector2.UP
 	side = Vector2.RIGHT
@@ -366,6 +484,13 @@ func start_level(i: int) -> void:
 	RenderingServer.set_default_clear_color(Color(level.get("bg_color", "1a1c2c")))
 	player.set_forward(fwd)
 	player.position = lane_point(0.5, along_len() - 40.0)
+	if is_lunar():
+		lunar.setup(level, run_seed * 10 + i)
+		player.position = Vector2(92, 150)
+		player.set_buggy(true)
+	else:
+		lunar.stop()
+		player.set_buggy(false)
 	level_time = -3.0
 	event_i = 0
 	state = "play"
@@ -376,7 +501,10 @@ func start_level(i: int) -> void:
 		title += "  (VUELTA %d)" % (loop + 1)
 	var fk: String = level.get("faction", "dominio")
 	var fname: String = "TODAS LAS FLOTAS" if fk == "mixta" else "FLOTA " + str(SpriteGen.FACTIONS[fk]["name"])
-	hud.banner(title, 2.8, false, "%s  ·  SEMILLA %d" % [fname, run_seed])
+	if is_lunar():
+		hud.banner(title, 3.2, false, "PATRULLA LUNAR  ·  SALTÁ CON ARRIBA o C  ·  %s" % fname)
+	else:
+		hud.banner(title, 2.8, false, "%s  ·  SEMILLA %d" % [fname, run_seed])
 
 
 func _clear_entities() -> void:
@@ -411,6 +539,27 @@ func lane_point(lat: float, depth: float) -> Vector2:
 
 func depth_of(p: Vector2) -> float:
 	return along_len() * 0.5 - (p - play_center()).dot(fwd)
+
+
+## Etapa lunar (vehículo terrestre).
+func is_lunar() -> bool:
+	return level.get("mode", "") == "buggy"
+
+
+func on_checkpoint(letter: String) -> void:
+	var bonus: int = 1000 * (int(lunar.checkpoint) + 1)
+	add_score(bonus)
+	hud.banner("PUNTO %s  +%d" % [letter, bonus], 1.4)
+	Sfx.play("capsule", -3.0, 0.9, 0.0)
+
+
+func lunar_finished() -> void:
+	_start_boss()
+
+
+func spawn_lunar_squad(lat: float) -> void:
+	_spawn_squad({"kind": "drone", "pattern": "sine", "count": 5, "lat": lat, "gap": 0.2,
+		"capsule": true, "params": {"amp": 18.0, "freq": 2.0}})
 
 
 ## true en sectores horizontales: las naves se dibujan de perfil.
@@ -454,10 +603,13 @@ func nearest_enemy(p: Vector2):
 
 # ===================================================================== bucle
 func _process(delta: float) -> void:
+	if state == "title":
+		_update_title(delta)
+		return
 	if state == "select":
 		_update_select(delta)
 		return
-	if Input.is_action_just_pressed("pause") and not (state in ["gameover", "name_entry", "ranking"]):
+	if Input.is_action_just_pressed("pause") and not (state in ["gameover", "name_entry", "ranking", "title"]):
 		get_tree().paused = not get_tree().paused
 		Sfx.play("select", -6.0, 0.8)
 	if get_tree().paused:
@@ -469,7 +621,7 @@ func _process(delta: float) -> void:
 	if state == "ranking":
 		select_t += delta
 		if select_t > 0.8 and Input.is_action_just_pressed("fire"):
-			new_game()
+			new_game()   # vuelve a la presentación
 		return
 
 	_update_level(delta)
@@ -495,6 +647,9 @@ func _process(delta: float) -> void:
 
 func _update_level(delta: float) -> void:
 	if state != "play" and state != "boss":
+		return
+	if is_lunar():
+		bg.speed = scroll_speed * 0.35
 		return
 	level_time += delta
 	var events: Array = level["events"]
@@ -634,6 +789,23 @@ func spawn_pickup(kind: String, pos: Vector2, vel := Vector2.ZERO) -> void:
 
 # ===================================================================== colisiones
 func _collisions() -> void:
+	if is_lunar() and lunar.active:
+		for b in ebullets:
+			if not is_instance_valid(b) or b.dead:
+				continue
+			var bp2: Vector2 = b.position
+			var gy: float = lunar.ground_y(bp2.x)
+			if gy < 1.0e8 and bp2.y >= gy - 1.0:
+				if b.bomb:
+					spawn_explosion(Vector2(bp2.x, gy), 0.9)
+					Sfx.play("explode_small", -10.0, 0.8, 0.1)
+					Juice.shake(0.06)
+					# el cráter sólo se abre adelante del vehículo (si no, sería injusto)
+					if bp2.x > float(player.position.x) + 30.0:
+						lunar.make_crater(bp2.x)
+				else:
+					spawn_explosion(bp2, 0.2, "sparks")
+				b.kill()
 	# los disparos chocan contra las paredes procedurales (con chispas)
 	if bg.has_walls:
 		for b in pbullets:
@@ -950,7 +1122,11 @@ func on_player_killed() -> void:
 		_finish_run()
 	else:
 		cancel_bullets(true)
-		player.respawn(lane_point(0.5, along_len() - 40.0))
+		if is_lunar():
+			lunar.clear_zone(0.0, 220.0)
+			player.respawn(Vector2(92, 150))
+		else:
+			player.respawn(lane_point(0.5, along_len() - 40.0))
 
 
 ## Convierte todas las balas enemigas en gemas de puntos que vuelan hacia la nave.

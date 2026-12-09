@@ -19,6 +19,21 @@ var banner_sub := ""
 var chain_pop := 0.0
 var meter_pop := 0.0
 var boss_hit := 0.0
+var intro_t := 0.0
+
+## Letras del logo en pixel art (5x7), dibujadas a mano.
+const GLYPHS := {
+	"P": ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
+	"U": ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+	"L": ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
+	"S": [".####", "#....", "#....", ".###.", "....#", "....#", "####."],
+	"O": [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+	"E": ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
+	"T": ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
+	"A": [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
+	"R": ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"],
+}
+const LOGO_COLORS := [Color("f4f4f4"), Color("ffcd75"), Color("ffcd75"), Color("ef7d57"), Color("ef7d57"), Color("b13e53"), Color("b13e53")]
 
 
 func _ready() -> void:
@@ -32,6 +47,10 @@ func banner(text: String, seconds: float, alert := false, sub := "") -> void:
 	banner_sub = sub
 
 
+func title_intro() -> void:
+	intro_t = 0.0
+
+
 func pop_chain() -> void:
 	chain_pop = 1.0
 
@@ -42,6 +61,7 @@ func pop_meter() -> void:
 
 func _process(delta: float) -> void:
 	t += delta
+	intro_t += delta
 	banner_time -= delta
 	chain_pop = maxf(0.0, chain_pop - delta * 6.0)
 	meter_pop = maxf(0.0, meter_pop - delta * 5.0)
@@ -71,6 +91,11 @@ func _wrap(s: String, width: float, size: int) -> Array:
 
 func _draw() -> void:
 	if game == null:
+		return
+	if game.state == "title":
+		_draw_title()
+		if game.show_ranking:
+			_draw_ranking(-1)
 		return
 	if game.state == "select":
 		_draw_select()
@@ -105,6 +130,9 @@ func _draw() -> void:
 		elif game.chain >= 10:
 			col = Color("ffcd75")
 		_txt(Vector2(0, 11 + chain_pop * 2.0), "%d CHAIN  x%d" % [game.chain, game.multiplier()], size, col, HORIZONTAL_ALIGNMENT_CENTER, SW)
+
+	if game.is_lunar() and game.lunar.active and game.boss == null:
+		_draw_lunar_progress()
 
 	var b = game.boss
 	if b != null and is_instance_valid(b) and not b.dead and b.active:
@@ -336,3 +364,88 @@ func _draw_ranking(highlight: int) -> void:
 		_txt(Vector2(0, 216), "¡NUEVO BENEFICIO PARA LA PRÓXIMA PARTIDA!", 8, Color("ffcd75"), HORIZONTAL_ALIGNMENT_CENTER, SW)
 	var foot := "DISPARO  NUEVA PARTIDA" if game.state == "ranking" else "X  VOLVER"
 	_txt(Vector2(0, 232), foot, 8, Color("f4f4f4"), HORIZONTAL_ALIGNMENT_CENTER, SW)
+
+
+# ===================================================================== presentación
+func _draw_logo_word(word: String, center_x: float, y: float, px: float, delay: float) -> void:
+	var lw := 5.0 * px
+	var gap := px
+	var total := word.length() * (lw + gap) - gap
+	var x0 := center_x - total / 2.0
+	for i in word.length():
+		var ch := word.substr(i, 1)
+		if not GLYPHS.has(ch):
+			continue
+		# cada letra cae desde arriba con rebote, después ondula
+		var lt := intro_t - delay - i * 0.07
+		if lt < 0.0:
+			continue
+		var drop := 0.0
+		if lt < 0.45:
+			var k := lt / 0.45
+			drop = -120.0 * pow(1.0 - k, 2.0) + sin(k * PI) * -6.0
+		var wave := sin(t * 3.0 + i * 0.5) * 2.0 if lt > 0.45 else 0.0
+		var ox := x0 + i * (lw + gap)
+		var oy := y + drop + wave
+		var rows: Array = GLYPHS[ch]
+		# sombra y contorno
+		for r in rows.size():
+			var row: String = rows[r]
+			for c in 5:
+				if row[c] == "#":
+					var cell := Rect2(ox + c * px, oy + r * px, px, px)
+					draw_rect(Rect2(cell.position + Vector2(px * 0.6, px * 0.6), cell.size), Color("5d275d"))
+					draw_rect(cell.grow(1.0), OUTLINE)
+		for r in rows.size():
+			var row2: String = rows[r]
+			for c in 5:
+				if row2[c] == "#":
+					var col: Color = LOGO_COLORS[r]
+					# brillo que recorre las letras
+					if int(t * 10.0 - i * 1.5) % 24 == r:
+						col = Color("f4f4f4")
+					draw_rect(Rect2(ox + c * px, oy + r * px, px, px), col)
+
+
+func _draw_title() -> void:
+	# naves cruzando
+	for sh in game.title_ships:
+		var tex: Texture2D = sh[0]
+		var p: Vector2 = sh[1]
+		var v: float = sh[2]
+		var sz := tex.get_size()
+		var rect := Rect2(p - sz, sz * 2.0)
+		draw_texture_rect(tex, rect, false, Color(1, 1, 1, 0.9 if v > 70.0 else 0.6))
+	_draw_logo_word("PULSO", SW / 2.0, 22.0, 6.0, 0.0)
+	_draw_logo_word("ESTELAR", SW / 2.0, 70.0, 4.0, 0.45)
+	if intro_t > 1.3:
+		_txt(Vector2(0, 116), "UN HOMENAJE A LOS MATAMARCIANOS DE LOS 80", 8, Color("94b0c2"), HORIZONTAL_ALIGNMENT_CENTER, SW)
+		var items := ["JUGAR", "RANKING"]
+		for i in items.size():
+			var sel: bool = i == game.title_sel
+			var label: String = items[i]
+			if sel:
+				label = "> " + label + " <"
+			var col := Color("ffcd75") if sel else Color("566c86")
+			if sel and int(t * 4.0) % 2 == 0:
+				col = Color("f4f4f4")
+			_txt(Vector2(0, 140 + i * 14), label, 8 if not sel else 16, col, HORIZONTAL_ALIGNMENT_CENTER, SW)
+		_txt(Vector2(0, 226), "RÉCORD %08d" % int(game.save_d.get("best", 0)), 8, Color("ffcd75"), HORIZONTAL_ALIGNMENT_CENTER, SW)
+		_txt(Vector2(0, 237), "ARRIBA/ABAJO  ELEGIR    DISPARO  CONFIRMAR", 8, Color("566c86"), HORIZONTAL_ALIGNMENT_CENTER, SW)
+
+
+## Etapa lunar: recorrido con puntos de control A-E.
+func _draw_lunar_progress() -> void:
+	var bar := Rect2(70, 15, 180, 3)
+	draw_rect(bar.grow(1), OUTLINE)
+	draw_rect(bar, Color("29366f"))
+	var pr: float = game.lunar.progress()
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * pr, bar.size.y)), Color("73eff7"))
+	var letters := ["A", "B", "C", "D", "E"]
+	for i in letters.size():
+		var x := bar.position.x + bar.size.x * (float(i) / letters.size())
+		var reached: bool = i <= int(game.lunar.checkpoint)
+		draw_rect(Rect2(x - 1, 13, 2, 7), Color("ffcd75") if reached else Color("566c86"))
+		_txt(Vector2(x - 2, 29), letters[i], 8, Color("ffcd75") if reached else Color("566c86"))
+	var mx := bar.position.x + bar.size.x * pr
+	draw_rect(Rect2(mx - 2, 11, 4, 3), Color("f4f4f4"))

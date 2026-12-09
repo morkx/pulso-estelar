@@ -9,6 +9,7 @@ func _ready() -> void:
 	_add("move_up", [KEY_UP, KEY_W], [JOY_BUTTON_DPAD_UP], JOY_AXIS_LEFT_Y, -1.0)
 	_add("move_down", [KEY_DOWN, KEY_S], [JOY_BUTTON_DPAD_DOWN], JOY_AXIS_LEFT_Y, 1.0)
 	_add("fire", [KEY_Z, KEY_J, KEY_SPACE], [JOY_BUTTON_A])
+	_add("jump", [KEY_C, KEY_L], [JOY_BUTTON_Y])   # etapa lunar (también salta con ARRIBA)
 	_add("power", [KEY_X, KEY_K, KEY_SHIFT], [JOY_BUTTON_B, JOY_BUTTON_X])
 	_add("pause", [KEY_ENTER, KEY_ESCAPE, KEY_P], [JOY_BUTTON_START])
 

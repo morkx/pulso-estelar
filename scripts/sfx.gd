@@ -12,7 +12,7 @@ const SOUNDS := [
 	"explode_small1", "explode_small2", "explode_small3", "explode_med",
 	"explode_big", "explode_boss", "crackle1", "crackle2", "crackle3",
 	"capsule", "powerup", "select", "shield_hit", "player_die", "gem",
-	"stage_clear", "alarm",
+	"stage_clear", "alarm", "jump", "land",
 ]
 const VARIANTS := {"explode_small": 3, "hit": 2, "crackle": 3}
 const MIN_GAP_MS := {"shoot": 55, "ripple": 70, "laser": 50, "hit": 30, "gem": 22, "explode_small": 20, "missile": 120}

@@ -12,6 +12,8 @@ const KINDS := {
 	"fighter": {"tex": "fighter", "hp": 3.0, "r": 7.0, "score": 200, "speed": 90.0, "size": 1, "fire": 2.4},
 	"turret": {"tex": "turret", "hp": 10.0, "r": 8.0, "score": 500, "speed": 30.0, "size": 2, "fire": 1.5},
 	"carrier": {"tex": "carrier", "hp": 45.0, "r": 14.0, "score": 3000, "speed": 24.0, "size": 3, "fire": 1.0},
+	"rock": {"tex": "turret", "hp": 1.0, "r": 6.0, "score": 150, "speed": 0.0, "size": 1, "fire": 0.0},
+	"ufo": {"tex": "turret", "hp": 3.0, "r": 7.0, "score": 300, "speed": 45.0, "size": 1, "fire": 1.5},
 	"wallgun": {"tex": "turret", "hp": 6.0, "r": 6.0, "score": 400, "speed": 0.0, "size": 2, "fire": 1.7},
 	"tank": {"tex": "turret", "hp": 9.0, "r": 7.0, "score": 600, "speed": 0.0, "size": 2, "fire": 2.1},
 	"groundtank": {"tex": "turret", "hp": 9.0, "r": 7.0, "score": 600, "speed": 0.0, "size": 2, "fire": 2.0},
@@ -93,7 +95,15 @@ func setup(p_game, p_kind: String, p_pattern: String, pos: Vector2, level_fwd: V
 	side = Vector2(-fwd.y, fwd.x)
 	vel = fwd * speed
 	sprite = Sprite2D.new()
-	var tex: Texture2D = game.enemy_textures.get(kind, null)
+	var tex_key := kind
+	if kind == "rock" and params.get("big", false):
+		tex_key = "rock_big"
+		hp *= 4.0
+		max_hp = hp
+		radius = 9.0
+		score_value = 400
+		size_class = 2
+	var tex: Texture2D = game.enemy_textures.get(tex_key, null)
 	if tex == null:
 		tex = load("res://assets/sprites/%s.png" % k["tex"])
 	sprite.texture = tex
@@ -131,11 +141,15 @@ func _setup_faction() -> void:
 
 
 ## Dispara una bala con el estilo de la facción (color, tamaño, velocidad, puntería).
-func _bullet(pos: Vector2, vel: Vector2) -> void:
+func _bullet(pos: Vector2, vel: Vector2, extra := {}) -> void:
 	var v := vel * bullet_speed
 	if flags.has("scrap"):
 		v = v.rotated(randf_range(-0.25, 0.25))   # torretas improvisadas: imprecisas
-	game.spawn_enemy_bullet(pos, v, bullet_mods)
+	var mods := bullet_mods
+	if not extra.is_empty():
+		mods = bullet_mods.duplicate()
+		mods.merge(extra, true)
+	game.spawn_enemy_bullet(pos, v, mods)
 	if flags.has("multi") and size_class <= 2:
 		var off := v.normalized().orthogonal() * 4.0
 		game.spawn_enemy_bullet(pos + off, v, bullet_mods)
@@ -177,7 +191,7 @@ func _draw() -> void:
 	# cañón de torretas y tanques: gira apuntando a la nave y retrocede al disparar
 	if kind == "wallgun" or kind == "tank" or kind == "groundtank":
 		var bd := _barrel_dir()
-		var pivot := up_vec * 3.0 if pattern == "wall" else Vector2.ZERO
+		var pivot := up_vec * 3.0 if pattern == "wall" or pattern == "lunar_ground" else Vector2.ZERO
 		var tip := pivot + bd * (9.0 - barrel_kick * 3.0)
 		draw_line(pivot, tip, Color("333c57"), 3.0)
 		draw_line(pivot, tip, Color("94b0c2"), 1.0)
@@ -198,7 +212,7 @@ func _draw() -> void:
 
 
 func _process(delta: float) -> void:
-	if captive or shield_hp > 0.0 or shield_flash > 0.0 or pattern == "wall" or kind == "groundtank":
+	if captive or shield_hp > 0.0 or shield_flash > 0.0 or pattern == "wall" or pattern == "lunar_ground" or kind == "groundtank":
 		queue_redraw()
 	shield_flash = maxf(0.0, shield_flash - delta * 5.0)
 	barrel_kick = maxf(0.0, barrel_kick - delta * 6.0)
@@ -351,6 +365,10 @@ func _move(delta: float) -> void:
 					patrol_dir = -patrol_dir
 		"wall":
 			_wall_move(delta)
+		"lunar_ground":
+			_lunar_ground(delta)
+		"ufo":
+			_ufo(delta)
 		"boss":
 			_boss(delta)
 
@@ -358,7 +376,7 @@ func _move(delta: float) -> void:
 ## Orienta el sprite según la dirección de avance.
 ## Vista cenital: rotación completa. Perfil (sectores horizontales): espejado + leve cabeceo.
 func _face(v: Vector2) -> void:
-	if pattern == "wall" or kind == "groundtank":
+	if pattern == "wall" or pattern == "lunar_ground" or kind == "groundtank":
 		return
 	if side_view:
 		var going_left := v.x <= 0.0
@@ -387,10 +405,43 @@ func _wall_move(delta: float) -> void:
 		sprite.flip_h = moving_dir.dot(up_vec.orthogonal()) < 0.0
 
 
+## Rocas y tanques de la etapa lunar: apoyados en el terreno, avanzan con el scroll.
+func _lunar_ground(delta: float) -> void:
+	position.x -= (float(game.scroll_speed) + float(params.get("drive", 0.0))) * delta
+	var gy: float = game.lunar.ground_y(position.x)
+	if gy > 1.0e8:   # NO_GROUND: no hay suelo
+		position.y += 140.0 * delta        # se cae al cráter
+		sprite.rotation += 2.0 * delta
+		return
+	var half := sprite.texture.get_height() * 0.5 - 1.0 if sprite.texture else 4.0
+	position.y = gy - half
+	up_vec = Vector2.UP
+
+
+## Naves de la etapa lunar: entran, se ponen sobre el vehículo y sueltan bombas.
+func _ufo(delta: float) -> void:
+	var target_y: float = params.get("y", 60.0)
+	var stop_x: float = params.get("stop_x", 220.0)
+	if hover_state == 0:
+		position.x -= speed * 1.6 * delta
+		position.y = lerpf(position.y, target_y, 2.0 * delta)
+		if position.x < stop_x:
+			hover_state = 1
+			t = 0.0
+	elif hover_state == 1:
+		var px: float = float(game.player.position.x) + sin(t * 1.1 + breath_phase) * 70.0
+		position.x = lerpf(position.x, clampf(px, 30.0, 300.0), 1.1 * delta)
+		position.y = target_y + sin(t * 2.0 + breath_phase) * 10.0
+		if t > 9.0:
+			hover_state = 2
+	else:
+		position += Vector2(-70.0, -45.0) * delta
+
+
 func _barrel_dir() -> Vector2:
 	var pp: Vector2 = game.player.position
 	var d := (pp - position).normalized()
-	if pattern == "wall" and d.dot(up_vec) < 0.15:
+	if (pattern == "wall" or pattern == "lunar_ground") and d.dot(up_vec) < 0.15:
 		# no apunta "hacia adentro" de la pared: limita el ángulo
 		d = (d - up_vec * (d.dot(up_vec) - 0.15)).normalized()
 	return d
@@ -406,9 +457,13 @@ func _shoot() -> void:
 	var dir := (pp - position).normalized()
 	var spd: float = 85.0 + game.loop * 15.0
 	match kind:
+		"ufo":
+			# bomba: cae, y al tocar el suelo abre un cráter
+			_bullet(position + Vector2(0, 6), Vector2(randf_range(-12.0, 12.0), 75.0), {"bomb": true, "bscale": 1.3})
+			return
 		"wallgun", "tank", "groundtank":
 			var bd := _barrel_dir()
-			var pivot := up_vec * 3.0 if pattern == "wall" else Vector2.ZERO
+			var pivot := up_vec * 3.0 if pattern == "wall" or pattern == "lunar_ground" else Vector2.ZERO
 			_bullet(position + pivot + bd * 9.0, bd * spd)
 			barrel_kick = 1.0
 			game.spawn_explosion(position + pivot + bd * 9.0, 0.3, "sparks")

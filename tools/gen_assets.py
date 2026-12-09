@@ -616,6 +616,18 @@ def build_sfx():
     al = lp(al, 3000) * (0.6 + 0.4 * np.sin(2 * np.pi * 5 * t)) * np.minimum(1, (2.4 - t) * 4)
     write("alarm", al, 0.55)
 
+    # --- salto del vehículo lunar: "buing" ascendente
+    t = tt(0.22)
+    jp = np.sin(sweep_phase(260, 900, t, 0.22)) * np.exp(-t / 0.09)
+    jp += np.sin(sweep_phase(520, 1800, t, 0.22)) * np.exp(-t / 0.05) * 0.3
+    write("jump", jp, 0.5)
+
+    # --- aterrizaje: golpe sordo con crujido de grava
+    t = tt(0.18)
+    ld = np.sin(sweep_phase(140, 50, t, 0.18)) * np.exp(-t / 0.05)
+    ld += lp(rng.standard_normal(len(t)), 2500) * np.exp(-t / 0.03) * 0.8
+    write("land", ld, 0.55)
+
     print("sfx OK ->", SFX)
 
 

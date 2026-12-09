@@ -338,6 +338,7 @@ static func player_models(seed_v: int, fk: String) -> Array:
 		var otex := make_ship(rng, 10, 10, str(f["light"]), pal, trim, glow, patch, pattern, grime, asym)
 		var stex := make_side(rng, 18, 12, fk, role, pal, trim, glow, patch, pattern, grime)
 		var sotex := make_side(rng, 12, 8, fk, "light", pal, trim, glow, patch, pattern, grime)
+		var btex := make_side(rng, 22, 12, fk, "buggy", pal, trim, glow, patch, pattern, grime)
 		var pool: Array = []
 		for sl in SLOTS:
 			if not banned.has(sl):
@@ -356,7 +357,7 @@ static func player_models(seed_v: int, fk: String) -> Array:
 		out.append({
 			"name": _ship_name(rng, fk), "faction": f["name"], "faction_key": fk,
 			"arch_name": st["name"], "ship_trait": st["trait"], "ship_mods": st["mods"],
-			"tex": tex, "option_tex": otex, "tex_side": stex, "option_tex_side": sotex, "perks": perks,
+			"tex": tex, "option_tex": otex, "tex_side": stex, "option_tex_side": sotex, "buggy_tex": btex, "perks": perks,
 		})
 	return out
 
@@ -419,6 +420,13 @@ static func make_set(level: Dictionary) -> Dictionary:
 		var f2 := _pick_faction(rng, fk)
 		fac[u[0]] = f2
 		out[u[0]] = faction_side(rng, f2, u[1], u[2], u[3])
+	if side:
+		var f4 := _pick_faction(rng, fk)
+		fac["ufo"] = f4
+		out["ufo"] = faction_side(rng, f4, "light", 18, 12)
+		var rock_pal := _cols(["333c57", "566c86", "94b0c2", "f4f4f4"])
+		out["rock"] = make_side(rng, 12, 10, "", "rock", rock_pal, Color("333c57"), Color.WHITE, Color.WHITE, 0, 0.2)
+		out["rock_big"] = make_side(rng, 18, 15, "", "rock_big", rock_pal, Color("333c57"), Color.WHITE, Color.WHITE, 0, 0.2)
 	var f3 := _pick_faction(rng, fk)
 	fac["groundtank"] = f3
 	out["groundtank"] = faction_ship(rng, f3, "groundtank", 14, 16, true)
@@ -1020,6 +1028,10 @@ static func make_side(rng: RandomNumberGenerator, w: int, h: int, fk: String, ro
 			_unit_wallgun(g)
 		"tank":
 			_unit_tank(g)
+		"buggy":
+			_side_buggy(g)
+		"rock", "rock_big":
+			_rock(g, rng)
 	return _render(g, pal, trim, glow, patch, pattern, grime, rng, true)
 
 
@@ -1217,6 +1229,36 @@ static func _unit_tank(g: Grid) -> void:
 	_r(g, W * 0.2, W - 2, H - 8, H - 5, HULL)
 	g.ellx(W * 0.55, H - 8, W * 0.2, H * 0.28, HULL)
 	g.setx(int(W * 0.55), int(H - 10), COCKPIT)
+
+
+## Vehículo lunar del jugador (de perfil; las ruedas las dibuja el juego para que sigan el terreno).
+static func _side_buggy(g: Grid) -> void:
+	var W := float(g.w)
+	var H := float(g.h)
+	_r(g, W * 0.06, W * 0.94, H * 0.5, H * 0.78, HULL)                                   # chasis
+	g.trix(Vector2(W * 0.94, H * 0.5), Vector2(W - 1, H * 0.78), Vector2(W * 0.94, H * 0.78), HULL)
+	g.ellx(W * 0.56, H * 0.46, W * 0.2, H * 0.32, HULL)                                  # cabina
+	g.ellx(W * 0.62, H * 0.4, W * 0.09, H * 0.14, COCKPIT)
+	_r(g, W * 0.24, W * 0.3, 0, H * 0.5, GUN)                                             # cañón antiaéreo
+	_r(g, W * 0.86, W - 1, H * 0.56, H * 0.62, GUN)                                       # cañón frontal
+	_r(g, W * 0.1, W * 0.9, H * 0.66, H * 0.66, TRIM)
+	_r(g, 0, W * 0.06, H * 0.55, H * 0.72, ENGINE)
+	g.setx(0, int(H * 0.62), GLOW)
+	g.linex(W * 0.4, H * 0.3, W * 0.36, 0, GUN)                                           # antena
+
+
+## Roca lunar irregular.
+static func _rock(g: Grid, rng: RandomNumberGenerator) -> void:
+	var W := float(g.w)
+	var H := float(g.h)
+	g.ellx(W * 0.5, H * 0.66, W * 0.5, H * 0.62, HULL)
+	for k in 3:
+		g.ellx(rng.randf_range(0.0, W), rng.randf_range(-H * 0.1, H * 0.25), rng.randf_range(1.5, W * 0.25), 2.0, E)
+	for k in 3:
+		var x := rng.randi_range(1, g.w - 2)
+		var y := rng.randi_range(int(H * 0.4), g.h - 2)
+		if g.get_at(x, y) == HULL:
+			g.setx(x, y, TRIM)
 
 
 static func _unit_groundtank(g: Grid) -> void:

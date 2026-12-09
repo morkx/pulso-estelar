@@ -27,6 +27,7 @@ var trail_cd := 0.0
 var splash := 0.0     # daño en área al impactar (misiles nivel 4)
 var grow := 1.0       # crecimiento del ripple
 var base_scale := 1.0 # balas enemigas: tamaño según facción
+var bomb := false     # bombas de la etapa lunar: abren cráteres
 
 
 func setup(p_game, p_kind: String, pos: Vector2, p_vel: Vector2, mods := {}) -> void:
@@ -50,6 +51,9 @@ func setup(p_game, p_kind: String, pos: Vector2, p_vel: Vector2, mods := {}) -> 
 	if mods.get("pierce", false):
 		pierce = true
 	splash = mods.get("splash", 0.0)
+	bomb = mods.get("bomb", false)
+	if mods.has("life"):
+		life = mods["life"]
 	grow = mods.get("grow", 1.0)
 	var thick: float = mods.get("thick", 1.0)
 	var len_mul: float = mods.get("len_mul", 1.0)
@@ -61,6 +65,8 @@ func setup(p_game, p_kind: String, pos: Vector2, p_vel: Vector2, mods := {}) -> 
 		sprite.scale = Vector2(1.4, 1.4)
 	if kind == "ripple":
 		sprite.scale = Vector2(0.6, 0.6)
+	if hostile and not mods.has("tint"):
+		base_scale = mods.get("bscale", 1.0)
 	if hostile and mods.has("tint"):
 		sprite.texture = load("res://assets/sprites/ebullet_w.png")
 		sprite.modulate = mods["tint"]

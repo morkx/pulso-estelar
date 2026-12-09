@@ -173,6 +173,8 @@ func _draw() -> void:
 			_draw_lava()
 			_draw_stars()
 			_draw_walls()
+		"lunar":
+			_draw_stars()      # el relieve lunar lo dibuja lunar.gd
 
 
 func _draw_stars() -> void:

@@ -41,6 +41,14 @@ jobs:
           ls -la build/web
           test -f build/web/index.html
 
+      - name: Prueba automática (recorre los 5 sectores sin pantalla)
+        run: |
+          timeout 180 godot --headless --path . -- --smoke 2>&1 | tee smoke.log || true
+          echo "----- errores encontrados -----"
+          grep -nE "SCRIPT ERROR|Parse Error|ERROR:" smoke.log || echo "(ninguno)"
+          if grep -qE "SCRIPT ERROR|Parse Error" smoke.log; then exit 1; fi
+          grep -q "SMOKE OK" smoke.log
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web

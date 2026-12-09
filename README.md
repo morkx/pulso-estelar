@@ -2,7 +2,7 @@
 
 **Jugar en el navegador:** https://morkx.github.io/pulso-estelar/ (se publica solo con cada push a `main`)
 
-Matamarcianos (shmup) pixel art con **4 sectores procedurales** que alternan scroll **horizontal** (estilo *Life Force*) y **vertical** (estilo *Alpha Mission* / *Terra Force*), barra de power-ups a lo Gradius y todo el énfasis puesto en que **matar se sienta bien**.
+Matamarcianos (shmup) pixel art con **5 sectores procedurales** (incluida una etapa lunar en vehículo) que alternan scroll **horizontal** (estilo *Life Force*) y **vertical** (estilo *Alpha Mission* / *Terra Force*), barra de power-ups a lo Gradius y todo el énfasis puesto en que **matar se sienta bien**.
 
 Motor: **Godot 4.3 o superior** (libre, licencia MIT). Todo en GDScript.
 
@@ -116,3 +116,20 @@ El audio está forzado al modo "Stream" para que la reverb y el compresor de las
 
 `.github/workflows/web.yml` exporta el juego con Godot 4.3 y lo publica en GitHub Pages en cada push a `main`.
 Para activarlo (una sola vez): **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+
+## Etapa lunar (Sector 3)
+
+Homenaje a las patrullas lunares de los arcades: manejás un **vehículo de seis ruedas** sobre terreno procedural.
+
+- **Izquierda/derecha** frenan y aceleran. **Arriba** o **C** saltan. **Disparo** tira a la vez hacia adelante (alcance corto) y hacia arriba.
+- Saltá los **cráteres** (caer es morir, salvo que el escudo te rescate) y las **rocas**; las chicas se rompen de un tiro y las grandes aguantan más.
+- Las **naves bombarderas** sueltan bombas que **abren cráteres nuevos** delante tuyo; los **tanques** avanzan por el suelo disparando.
+- Puntos de control **A–E** con bonus, un transporte con prisionero y jefe al final.
+
+## Pantalla de presentación
+
+Logo en pixel art con letras de 5×7 dibujadas a mano que caen con rebote y ondulan, naves de las 8 facciones cruzando el fondo, menú JUGAR / RANKING y modo demostración que alterna con el ranking.
+
+## Prueba automática
+
+`godot --headless --path . -- --smoke` recorre presentación, selección y los 5 sectores con su jefe, con la nave invulnerable y disparando sola. El workflow de GitHub la corre en cada push y no publica si aparece un error de script.

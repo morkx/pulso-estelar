@@ -25,6 +25,15 @@ const THEMES := [
 		"tones_c": ["1a1c2c", "333c57", "566c86", "94b0c2"], "accent_c": "ef7d57",
 	},
 	{
+		# ETAPA LUNAR: vehículo terrestre (la arma lunar.gd según la distancia recorrida)
+		"key": "lunar", "dir": "h", "bg": "lunar", "scroll": 55.0, "mode": "buggy",
+		"bg_color": "0e0f1a", "wall": "333c57", "wall_light": "94b0c2", "accent": "94b0c2",
+		"words": ["MAR", "CRÁTER", "LLANURA", "VALLE", "CORDILLERA"],
+		"tones_a": ["29366f", "3b5dc9", "41a6f6", "73eff7"], "accent_a": "ffcd75",
+		"tones_b": ["5d275d", "b13e53", "ef7d57", "ffcd75"], "accent_b": "73eff7",
+		"tones_c": ["333c57", "566c86", "94b0c2", "f4f4f4"], "accent_c": "ffcd75",
+	},
+	{
 		"key": "space", "dir": "h", "bg": "space", "scroll": 70.0,
 		"bg_color": "0e0f1a", "wall": "29366f", "wall_light": "41a6f6", "accent": "94b0c2",
 		"words": ["NÚCLEO", "NEBULOSA", "CINTURÓN", "ABISMO", "CÚMULO"],
@@ -117,9 +126,15 @@ static func generate(index: int, seed_v: int, loop: int, factions: Array = []) -
 
 	events.append([length + 3.0, "boss", {}])
 	events.sort_custom(func(a, b): return a[0] < b[0])
-	# facción enemiga del sector: 1-3 una flota cada uno; sector 4 = todas las flotas
+	# facción enemiga de cada sector; el último sector = todas las flotas
 	if not factions.is_empty():
-		lvl["faction"] = factions[index % factions.size()] if index < 3 else "mixta"
+		lvl["faction"] = factions[index % factions.size()] if index < THEMES.size() - 1 else "mixta"
+	lvl["diff"] = diff
+	if theme.get("mode", "") == "buggy":
+		lvl["events"] = []     # en la etapa lunar las apariciones dependen de la distancia
+		lvl["boss_attacks"] = _boss_attacks(rng, index)
+		lvl["boss_hp"] = 500.0 + index * 120.0
+		return lvl
 	if lvl.get("faction", "") == "legion":
 		# la Legión ataca en enjambres: escuadrones más numerosos y rápidos
 		for ev in events:
