@@ -165,6 +165,9 @@ Esto es lo que hace que el juego se sienta bien. Todo está implementado y es aj
 - **Muerte del jugador:** cámara lenta, destello rojo, vibración fuerte.
 - **Activar power-up:** destello cian + arpegio + cartel.
 
+- **Salto al hiperespacio** al cerrar cada sector: carga con vibración, estiramiento de la nave, estrellas en líneas, zumbido ascendente y destello blanco.
+- **Especial de facción del jefe**: siempre anunciado con su nombre y con aviso visual (línea de puntería, temblor previo a la embestida, huevos que tardan en abrirse) para que sea legible y justo.
+
 ### Legibilidad (que el caos no sea injusto)
 - Las balas enemigas se dibujan **encima de todo**, en rosa/rojo con centro blanco, y **pulsan**.
 - El fondo de blindaje se oscurece un 30 %.

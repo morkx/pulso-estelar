@@ -6,6 +6,7 @@ extends Node2D
 ##  "magma"   : ríos de lava animados, brasas y paredes de roca con borde incandescente
 ## Las paredes tienen COLISIÓN: ver lateral_limits().
 
+const SpriteGen := preload("res://scripts/sprite_gen.gd")
 const SW := 320.0
 const SH := 240.0
 const PLAY_H := 222.0
@@ -32,6 +33,14 @@ var nebula: Array = []                # [Vector2, radio, Color]
 var asteroids: Array = []             # [u_mundo, lateral, radio, PackedVector2Array, giro, vel_giro]
 var tile: Texture2D
 
+# estación final
+var station_style := "panels"
+var chamber := false        # cámara del reactor: el túnel se abre
+var chamber_k := 0.0
+var deco := Color("f4f4f4")
+var warp := false           # salto a la velocidad de la luz: las estrellas se vuelven líneas
+var warp_k := 0.0
+
 
 func setup(level: Dictionary, p_fwd: Vector2) -> void:
 	fwd = p_fwd
@@ -56,7 +65,28 @@ func setup(level: Dictionary, p_fwd: Vector2) -> void:
 	noise2.frequency = 0.18 if style == "plating" else 0.05
 	noise2.fractal_type = FastNoiseLite.FRACTAL_NONE if style == "plating" else FastNoiseLite.FRACTAL_FBM
 
-	has_walls = style == "organic" or style == "magma"
+	has_walls = style == "organic" or style == "magma" or style == "station"
+	chamber = false
+	chamber_k = 0.0
+	if style == "station":
+		station_style = level.get("station_style", "panels")
+		var fk: String = level.get("faction", "dominio")
+		if SpriteGen.FACTIONS.has(fk):
+			var f: Dictionary = SpriteGen.FACTIONS[fk]
+			var skins: Array = f["skins"]
+			var sk: Array = skins[0]
+			var glows: Array = f["glows"]
+			var trims: Array = f["trims"]
+			wall_color = Color(sk[1]).darkened(0.25)
+			wall_light = Color(glows[0])
+			deco = Color(trims[0])
+			if station_style == "clean":
+				wall_color = Color(sk[2])
+			elif station_style == "organic":
+				wall_color = Color("5d275d")
+				deco = Color("b13e53")
+			elif station_style == "rock":
+				wall_color = Color("566c86").darkened(0.35)
 	wall_base = 6.0 if style == "organic" else 10.0
 	wall_amp = rng.randf_range(22.0, 30.0)
 
@@ -109,6 +139,11 @@ func _wu(u_screen: float) -> float:
 
 func _thick(wu: float, edge: int) -> float:
 	var n := noise.get_noise_2d(wu, edge * 731.0) * 0.5 + 0.5
+	if style == "station":
+		# el túnel serpentea: lo que una pared gana, la otra lo pierde
+		var wind := noise.get_noise_1d(wu * 0.35 + 500.0) * 46.0
+		var th := maxf(6.0, 30.0 + n * 16.0 + (wind if edge == 0 else -wind))
+		return lerpf(th, 8.0, chamber_k)
 	var th := wall_base + n * wall_amp
 	if style == "organic":
 		th += sin(t * 3.0 + wu * 0.05) * 1.0   # late
@@ -141,10 +176,12 @@ func lateral_limits(p: Vector2) -> Vector2:
 func _process(delta: float) -> void:
 	t += delta
 	scroll += speed * delta
+	chamber_k = move_toward(chamber_k, 1.0 if chamber else 0.0, delta * 0.5)
+	warp_k = move_toward(warp_k, 1.0 if warp else 0.0, delta * (0.9 if warp else 2.5))
 	for s in stars:
 		var p: Vector2 = s[0]
 		var layer: int = s[1]
-		var v := -fwd * speed * (0.35 + layer * 0.55) * 1.4
+		var v := -fwd * speed * (0.35 + layer * 0.55) * 1.4 * (1.0 + warp_k * warp_k * 30.0)
 		if style == "magma":
 			v = -fwd * speed * (0.6 + layer * 0.3) + Vector2(sin(t * 2.0 + p.y * 0.1) * 10.0, 0.0)
 		p += v * delta
@@ -175,6 +212,11 @@ func _draw() -> void:
 			_draw_walls()
 		"lunar":
 			_draw_stars()      # el relieve lunar lo dibuja lunar.gd
+		"station":
+			_draw_station_interior()
+			if warp_k > 0.05:
+				_draw_stars()
+			_draw_station_walls()
 
 
 func _draw_stars() -> void:
@@ -182,6 +224,11 @@ func _draw_stars() -> void:
 		var layer: int = s[1]
 		var p: Vector2 = s[0]
 		var c: Color = star_colors[layer]
+		if warp_k > 0.05:
+			# hiperespacio: líneas de luz
+			var ln := 3.0 + warp_k * warp_k * (30.0 + layer * 30.0)
+			draw_line(p, p + fwd * ln, Color(0.75, 0.9, 1.0, 0.4 + 0.2 * layer), 1.0)
+			continue
 		if style == "magma":
 			if fmod(t * 9.0 + p.x, 1.0) < 0.3:
 				continue   # brasas que titilan
@@ -304,3 +351,109 @@ func _draw_lava() -> void:
 			var k := clampi(int((v - 0.05) * 9.0), 0, 3)
 			var pos := Vector2(su, l * c8) if h else Vector2(l * c8, su)
 			draw_rect(Rect2(pos, Vector2(c8, c8)), cols[k])
+
+
+
+# ===================================================================== estación final
+## Fondo interior: paneles lejanos en paralaje, vigas y luces.
+func _draw_station_interior() -> void:
+	var far := wall_color.darkened(0.7)
+	var line := wall_color.darkened(0.45)
+	var off := fposmod(scroll * 0.3, 24.0)
+	var x := -off
+	while x < SW:
+		draw_rect(Rect2(x, 0, 1, PLAY_H), line)
+		x += 24.0
+	var y := 0.0
+	while y < PLAY_H:
+		draw_rect(Rect2(0, y, SW, 1), far.lightened(0.05))
+		y += 24.0
+	# luces lejanas que parpadean
+	var off2 := fposmod(scroll * 0.3, 96.0)
+	for k in 5:
+		var lx := k * 96.0 - off2 + 30.0
+		for j in 4:
+			if (k * 7 + j * 3 + int(scroll * 0.3 / 96.0)) % 5 == 0 and fmod(t * 1.5 + k + j, 1.0) < 0.7:
+				draw_rect(Rect2(lx, 20.0 + j * 52.0, 3, 2), wall_light.darkened(0.5))
+
+
+## Paredes de la estación con la estética de su facción (columna por columna).
+func _draw_station_walls() -> void:
+	var lat := _lat_total()
+	var step := 4.0
+	var u := 0.0
+	while u < SW + step:
+		var wu := _wu(u)
+		var th1 := _thick(wu, 0)
+		var th2 := _thick(wu, 1)
+		_station_column(u, 0.0, th1, wu, true)
+		_station_column(u, lat - th2, th2, wu, false)
+		u += step
+
+
+func _station_column(x: float, y0: float, h: float, wu: float, top: bool) -> void:
+	var step := 4.0
+	var edge_y := y0 + h - 2.0 if top else y0       # borde que da al túnel
+	draw_rect(Rect2(x, y0, step, h), wall_color)
+	var iw := int(floor(wu / step))
+	match station_style:
+		"panels":
+			# paneles con juntas y ventanas iluminadas
+			if posmod(iw, 6) == 0:
+				draw_rect(Rect2(x, y0, 1, h), wall_color.darkened(0.4))
+			for dv in [8.0, 16.0, 24.0]:
+				var d: float = dv
+				if d < h - 4.0 and posmod(iw * 7 + int(d) * 3, 11) == 0:
+					var wy: float = y0 + (h - d if top else d)
+					draw_rect(Rect2(x, wy, 3, 1), deco.lightened(0.3) if fmod(t + iw * 0.1, 2.0) < 1.7 else wall_color)
+		"circuits":
+			# circuitos expuestos con nodos que brillan
+			for dv2 in [6.0, 14.0]:
+				var d2: float = dv2
+				if d2 < h - 3.0:
+					var cy: float = y0 + (h - d2 if top else d2)
+					draw_rect(Rect2(x, cy, step, 1), deco.darkened(0.2))
+			if posmod(iw, 8) == 0:
+				draw_rect(Rect2(x, y0, 1, h), deco.darkened(0.3))
+				if fmod(t * 2.0 + iw * 0.3, 1.0) < 0.5:
+					draw_rect(Rect2(x - 1, edge_y - (4.0 if top else -2.0), 3, 3), wall_light)
+		"clean":
+			# panel claro con franja azul y luces redondas
+			var sy := y0 + (h - 6.0 if top else 4.0)
+			if h > 8.0:
+				draw_rect(Rect2(x, sy, step, 2), deco)
+			if posmod(iw, 8) == 0 and h > 12.0:
+				draw_circle(Vector2(x + 2, y0 + (h - 11.0 if top else 9.0)), 1.5, wall_light)
+		"rock":
+			# roca de asteroide con vigas de metal
+			if posmod(iw * 13, 7) == 0:
+				draw_rect(Rect2(x + 1, y0 + float(posmod(iw * 5, int(maxf(1.0, h)))), 2, 2), wall_color.darkened(0.4))
+			if posmod(iw, 12) < 2:
+				draw_rect(Rect2(x, y0, step, h), Color("94b0c2").darkened(0.3))
+				if posmod(iw, 12) == 0:
+					draw_rect(Rect2(x + 1, edge_y - (3.0 if top else -1.0), 1, 1), Color("f4f4f4"))
+		"ribs":
+			# costillas de bronce
+			if posmod(iw, 3) == 0:
+				draw_rect(Rect2(x, y0, 2, h), deco.darkened(0.2))
+		"hangar":
+			# franjas diagonales de hangar
+			var k := 0.0
+			while k < h:
+				if posmod(iw + int(k / 4.0), 4) == 0:
+					draw_rect(Rect2(x, y0 + k, step, 2), deco.darkened(0.25))
+				k += 4.0
+		"hazard":
+			# chapa oxidada con franja de peligro en el borde
+			if h > 8.0:
+				var hy := y0 + (h - 7.0 if top else 3.0)
+				draw_rect(Rect2(x, hy, step, 4), Color("ffcd75") if posmod(iw, 4) < 2 else Color("1a1c2c"))
+			if posmod(iw * 11, 13) == 0:
+				draw_rect(Rect2(x, y0 + h * 0.3, step, 3), Color("b13e53").darkened(0.3))
+		"organic":
+			# carne con venas que laten
+			if posmod(iw, 5) == 0:
+				var vy := y0 + h * 0.5 + sin(t * 3.0 + iw) * 2.0
+				draw_rect(Rect2(x, vy, step, 2), deco)
+	# borde del túnel
+	draw_rect(Rect2(x, edge_y, step, 2), wall_light if station_style != "organic" else deco.lightened(0.2))

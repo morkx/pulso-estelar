@@ -12,6 +12,7 @@ const KINDS := {
 	"fighter": {"tex": "fighter", "hp": 3.0, "r": 7.0, "score": 200, "speed": 90.0, "size": 1, "fire": 2.4},
 	"turret": {"tex": "turret", "hp": 10.0, "r": 8.0, "score": 500, "speed": 30.0, "size": 2, "fire": 1.5},
 	"carrier": {"tex": "carrier", "hp": 45.0, "r": 14.0, "score": 3000, "speed": 24.0, "size": 3, "fire": 1.0},
+	"block": {"tex": "turret", "hp": 3.0, "r": 6.0, "score": 50, "speed": 0.0, "size": 1, "fire": 0.0},
 	"rock": {"tex": "turret", "hp": 1.0, "r": 6.0, "score": 150, "speed": 0.0, "size": 1, "fire": 0.0},
 	"ufo": {"tex": "turret", "hp": 3.0, "r": 7.0, "score": 300, "speed": 45.0, "size": 1, "fire": 1.5},
 	"wallgun": {"tex": "turret", "hp": 6.0, "r": 6.0, "score": 400, "speed": 0.0, "size": 2, "fire": 1.7},
@@ -76,6 +77,21 @@ var barrel_kick := 0.0
 var side_view := false
 var patrol_dir := 1.0
 var lunar_bomb_cd := 2.0
+
+# ataque especial del jefe (uno por facción)
+const SPECIALS := {
+	"alianza": "¡LANZA FÁSICA!", "dominio": "¡ESCUADRA DE INTERCEPTORES!", "resistencia": "¡SALVA DE MISILES!",
+	"clanes": "¡EMBESTIDA DEL CLAN!", "colectivo": "¡RAYO DE ASIMILACIÓN!", "legion": "¡ENJAMBRE!",
+	"corsarios": "¡ANDANADA DE CHATARRA!", "enjambre": "¡ECLOSIÓN!",
+}
+var special_cd := 5.0
+var special_state := ""
+var special_t := 0.0
+var special_step := 0
+var special_tick := 0.0
+var beam_dir := Vector2.LEFT
+var dash_from := Vector2.ZERO
+var dash_target := Vector2.ZERO
 
 
 func setup(p_game, p_kind: String, p_pattern: String, pos: Vector2, level_fwd: Vector2, p_params := {}) -> void:
@@ -189,6 +205,20 @@ func captive_position() -> Vector2:
 
 
 func _draw() -> void:
+	# aviso de la lanza fásica y rayo de asimilación
+	if special_state == "alianza" and special_t < 0.9:
+		if int(special_t * 16.0) % 2 == 0:
+			var k := 0.0
+			while k < 400.0:
+				draw_line(beam_dir * k, beam_dir * (k + 6.0), Color(1, 0.3, 0.3, 0.8), 1.0)
+				k += 12.0
+	if special_state == "colectivo":
+		for p in game.players():
+			if p.alive and not p.buggy:
+				var to_p: Vector2 = p.position - position
+				var a := 0.35 + 0.25 * sin(special_t * 30.0)
+				draw_line(Vector2.ZERO, to_p, Color(0.65, 0.94, 0.44, a), 3.0)
+				draw_line(Vector2.ZERO, to_p, Color(0.9, 1.0, 0.8, a), 1.0)
 	# cañón de torretas y tanques: gira apuntando a la nave y retrocede al disparar
 	if kind == "wallgun" or kind == "tank" or kind == "groundtank":
 		var bd := _barrel_dir()
@@ -213,7 +243,7 @@ func _draw() -> void:
 
 
 func _process(delta: float) -> void:
-	if captive or shield_hp > 0.0 or shield_flash > 0.0 or pattern == "wall" or pattern == "lunar_ground" or kind == "groundtank":
+	if captive or shield_hp > 0.0 or shield_flash > 0.0 or pattern == "wall" or pattern == "lunar_ground" or kind == "groundtank" or special_state != "":
 		queue_redraw()
 	shield_flash = maxf(0.0, shield_flash - delta * 5.0)
 	barrel_kick = maxf(0.0, barrel_kick - delta * 6.0)
@@ -264,7 +294,7 @@ func _process(delta: float) -> void:
 ## Paredes sólidas: las naves chicas que chocan explotan; las grandes no pueden atravesarlas.
 ## Devuelve true si la nave se estrelló.
 func _wall_check(delta: float) -> bool:
-	if pattern == "wall" or not game.bg.has_walls:
+	if pattern == "wall" or kind == "block" or not game.bg.has_walls:
 		return false
 	var lim: Vector2 = game.bg.lateral_limits(position)
 	var lat: float = game.lat_of(position)
@@ -323,10 +353,10 @@ func _move(delta: float) -> void:
 			var freq: float = params.get("freq", 3.0)
 			position += fwd * speed * delta + side * cos(t * freq) * amp * freq * delta
 		"dive":
-			if t < 0.7 or not game.player.alive:
+			if t < 0.7 or not game.target_player(position).alive:
 				position += vel * delta
 			else:
-				var pp: Vector2 = game.player.position
+				var pp: Vector2 = game.target_player(position).position
 				var to_p := pp - position
 				# sólo persigue mientras el jugador está adelante
 				if to_p.dot(fwd) > 10.0:
@@ -377,7 +407,7 @@ func _move(delta: float) -> void:
 ## Orienta el sprite según la dirección de avance.
 ## Vista cenital: rotación completa. Perfil (sectores horizontales): espejado + leve cabeceo.
 func _face(v: Vector2) -> void:
-	if pattern == "wall" or pattern == "lunar_ground" or kind == "groundtank":
+	if pattern == "wall" or pattern == "lunar_ground" or kind == "groundtank" or kind == "block":
 		return
 	if side_view:
 		var going_left := v.x <= 0.0
@@ -430,7 +460,7 @@ func _ufo(delta: float) -> void:
 			hover_state = 1
 			t = 0.0
 	elif hover_state == 1:
-		var px: float = float(game.player.position.x) + sin(t * 1.1 + breath_phase) * 70.0
+		var px: float = float(game.target_player(position).position.x) + sin(t * 1.1 + breath_phase) * 70.0
 		position.x = lerpf(position.x, clampf(px, 30.0, 300.0), 1.1 * delta)
 		position.y = target_y + sin(t * 2.0 + breath_phase) * 10.0
 		if t > 9.0:
@@ -440,7 +470,7 @@ func _ufo(delta: float) -> void:
 
 
 func _barrel_dir() -> Vector2:
-	var pp: Vector2 = game.player.position
+	var pp: Vector2 = game.target_player(position).position
 	var d := (pp - position).normalized()
 	if (pattern == "wall" or pattern == "lunar_ground") and d.dot(up_vec) < 0.15:
 		# no apunta "hacia adentro" de la pared: limita el ángulo
@@ -449,7 +479,7 @@ func _barrel_dir() -> Vector2:
 
 
 func _shoot() -> void:
-	var p = game.player
+	var p = game.target_player(position)
 	if not p.alive:
 		return
 	var pp: Vector2 = p.position
@@ -495,11 +525,22 @@ func _boss(delta: float) -> void:
 		phase = new_phase
 		game.on_boss_phase(self)
 
+	# ataque especial de la facción: cada tantos segundos, con aviso
+	special_cd -= delta
+	if special_state == "" and special_cd <= 0.0:
+		_start_special()
+		special_cd = 7.5 if phase < 3 else 5.5
+	var hold := false
+	if special_state != "":
+		hold = _update_special(delta)
+	if hold:
+		return   # durante la lanza fásica o la embestida, el jefe no hace nada más
+
 	var lat := 0.5 + sin(t * 0.6) * 0.28
 	var target: Vector2 = game.lane_point(lat, 62.0 + sin(t * 1.3) * 8.0)
 	if game.is_lunar():
 		# nave nodriza: sobrevuela al vehículo (así se le puede pegar desde abajo) y bombardea
-		var px: float = float(game.player.position.x)
+		var px: float = float(game.target_player(position).position.x)
 		target = Vector2(clampf(px + 30.0 + sin(t * 0.55) * 80.0, 50.0, 280.0), 52.0 + sin(t * 0.9) * 10.0)
 		lunar_bomb_cd -= delta
 		if lunar_bomb_cd <= 0.0:
@@ -509,7 +550,7 @@ func _boss(delta: float) -> void:
 					{"bomb": true, "bscale": 1.5})
 	position = position.lerp(target, 1.5 * delta)
 
-	var pp: Vector2 = game.player.position
+	var pp: Vector2 = game.target_player(position).position
 	var aim := (pp - position).normalized()
 	var spd: float = 80.0 + game.loop * 15.0
 
@@ -521,6 +562,129 @@ func _boss(delta: float) -> void:
 		if tm <= 0.0:
 			tm = _boss_attack(atk, aim, spd)
 		atk_timers[atk] = tm
+
+
+# ===================================================================== ataques especiales
+func _start_special() -> void:
+	special_state = faction if SPECIALS.has(faction) else "alianza"
+	special_t = 0.0
+	special_step = 0
+	special_tick = 0.0
+	flash = 1.0
+	game.spawn_popup(position + Vector2(0, -34), SPECIALS[special_state], Color("ef7d57"), 16)
+	Sfx.play("alarm", -10.0, 1.7, 0.0)
+	var pp: Vector2 = game.target_player(position).position
+	beam_dir = (pp - position).normalized()
+	dash_from = position
+	dash_target = pp
+
+
+## Avanza el ataque especial. Devuelve true si el jefe debe quedarse quieto mientras tanto.
+func _update_special(delta: float) -> bool:
+	special_t += delta
+	special_tick -= delta
+	var pp: Vector2 = game.target_player(position).position
+	var hp_mul: float = float(params.get("hp_mul", 1.0))
+	match special_state:
+		"alianza":
+			# lanza fásica: apunta (línea de aviso) y descarga un rayo de precisión
+			if special_t < 0.9:
+				beam_dir = beam_dir.slerp((pp - position).normalized(), 2.0 * delta)
+				return true
+			if special_t < 1.7:
+				if special_tick <= 0.0:
+					special_tick = 0.022
+					_bullet(position + beam_dir * 20.0, beam_dir * 300.0, {"bscale": 1.2})
+				return true
+		"dominio":
+			# escuadra de interceptores en formación + andanada lateral
+			if special_step == 0:
+				special_step = 1
+				for k in 6:
+					var off := side * (k - 2.5) * 14.0
+					game.spawn_enemy("drone", "dive", position + off + fwd * 10.0, {"hp_mul": hp_mul, "speed_mul": 1.3}, -1, false)
+				for k2 in 9:
+					_bullet(position + side * (k2 - 4) * 10.0, fwd * 70.0, {})
+				Sfx.play("missile", -6.0, 0.6, 0.0)
+			if special_t < 1.0:
+				return false
+		"resistencia":
+			# salva de misiles teledirigidos
+			if special_tick <= 0.0 and special_step < 8:
+				special_tick = 0.18
+				special_step += 1
+				var dir := (pp - position).normalized().rotated(randf_range(-1.2, 1.2))
+				_bullet(position + dir * 18.0, dir * 95.0, {"seek": true, "bscale": 1.3})
+				Sfx.play("missile", -10.0, 1.2, 0.1)
+			if special_t < 2.0:
+				return false
+		"clanes":
+			# embestida: se prepara, carga contra vos y explota en un anillo disruptor
+			if special_t < 0.5:
+				sprite.position = Vector2(randf_range(-2, 2), randf_range(-2, 2))
+				return true
+			if special_t < 1.1:
+				position = position.move_toward(dash_target, 420.0 * delta)
+				game.spawn_explosion(position - (dash_target - dash_from).normalized() * 20.0, 0.4, "trail")
+				return true
+			if special_step == 0:
+				special_step = 1
+				for k in 20:
+					_bullet(position, Vector2.from_angle(TAU * k / 20.0) * 85.0, {"bscale": 1.3})
+				game.spawn_explosion(position, 2.0, "sparks")
+				Juice.shake(0.5)
+				Sfx.play("explode_med", -4.0, 0.8, 0.0)
+			if special_t < 2.2:
+				position = position.lerp(dash_from, 3.0 * delta)
+				return true
+		"colectivo":
+			# rayo de asimilación: te atrae y el jefe se repara
+			if special_t < 2.6:
+				for p in game.players():
+					if p.alive and not p.buggy:
+						var to_boss: Vector2 = position - p.position
+						p.position += to_boss.normalized() * 42.0 * delta
+				hp = minf(max_hp, hp + max_hp * 0.025 * delta)
+				return false
+		"legion":
+			# enjambre de interceptores rápidos en dos alas
+			if special_step == 0:
+				special_step = 1
+				for k in 10:
+					var wing := -1.0 if k < 5 else 1.0
+					var p0 := position + side * wing * (10.0 + (k % 5) * 8.0)
+					game.spawn_enemy("drone", "swoop", p0, {"turn": wing, "speed_mul": 1.7, "hp_mul": hp_mul}, -1, false)
+				Sfx.play("missile", -6.0, 1.5, 0.0)
+			if special_t < 0.6:
+				return false
+		"corsarios":
+			# andanada de chatarra: escopetazo lento + minas que estallan en anillo
+			if special_step == 0:
+				special_step = 1
+				var base_dir := (pp - position).normalized()
+				for k in 16:
+					_bullet(position, base_dir.rotated(randf_range(-0.7, 0.7)) * randf_range(45.0, 95.0), {"bscale": randf_range(0.8, 1.4)})
+				for k2 in 4:
+					_bullet(position, base_dir.rotated(randf_range(-0.9, 0.9)) * 90.0, {"mine": true, "bscale": 1.6})
+				Juice.shake(0.3)
+				Sfx.play("explode_small", -4.0, 0.6, 0.0)
+			if special_t < 0.6:
+				return false
+		"enjambre":
+			# eclosión: huevos que se abren en criaturas + rocío de plasma
+			if special_step == 0:
+				special_step = 1
+				for k in 5:
+					var d := (pp - position).normalized().rotated((k - 2) * 0.35)
+					_bullet(position + d * 16.0, d * 60.0, {"hatch": true, "bscale": 1.9})
+				for k2 in 10:
+					_bullet(position, Vector2.from_angle(randf() * TAU) * randf_range(40.0, 70.0), {"bscale": 1.4})
+				Sfx.play("land", -2.0, 0.5, 0.0)
+			if special_t < 0.6:
+				return false
+	special_state = ""
+	sprite.position = Vector2.ZERO
+	return false
 
 
 ## Ejecuta un ataque del jefe y devuelve cuánto esperar hasta el próximo.

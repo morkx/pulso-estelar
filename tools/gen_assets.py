@@ -628,6 +628,19 @@ def build_sfx():
     ld += lp(rng.standard_normal(len(t)), 2500) * np.exp(-t / 0.03) * 0.8
     write("land", ld, 0.55)
 
+    # --- salto a la velocidad de la luz: zumbido que sube + "fuuum" + estampido
+    dur = 2.1
+    t = tt(dur)
+    f = 80 * (40 ** np.clip(t / 1.3, 0, 1))
+    hum = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.clip(t / 0.7, 0, 1) * np.exp(-np.clip(t - 1.3, 0, None) / 0.25)
+    whoosh = np.stack([hp(lp(rng.standard_normal(len(t)), 600 + 6000 * np.clip(t / 1.3, 0, 1)), 200) for _ in range(2)], 1)
+    whoosh *= (np.clip(t / 1.2, 0, 1) ** 2 * np.exp(-np.clip(t - 1.3, 0, None) / 0.35))[:, None]
+    boom_part = boom(0.8, 120, 30, 0.2, 0.25, 6000, 200, drive=1.8) * 0.8
+    wr = stereo(hum * 0.6) + norm(whoosh) * 0.7
+    k = int(1.3 * SR)
+    wr[k:k + len(boom_part)] += boom_part[: len(wr) - k]
+    write("warp", wr, 0.85)
+
     print("sfx OK ->", SFX)
 
 

@@ -110,17 +110,22 @@ func _draw() -> void:
 		return
 
 	_txt(Vector2(4, 11), "%08d" % int(game.shown_score), 8, Color("f4f4f4"))
-	# options rescatados
-	var otex: Texture2D = game.player.model.get("option_tex", null)
-	if otex:
-		var n_opt: int = game.player.options
-		for i in n_opt:
-			draw_texture_rect(otex, Rect2(52 + i * 10, 3, 8, 8), false)
-	# vidas = mini versión de tu nave
-	var ptex: Texture2D = game.player.model.get("tex", null)
-	if ptex:
-		for i in maxi(0, game.lives):
-			draw_texture_rect(ptex, Rect2(SW - 12 - i * 10, 2, 9, 9), false)
+	if game.coop:
+		_draw_player_status(game.player, false)
+		_draw_player_status(game.player2, true)
+		_draw_team_lives()
+	else:
+		# options rescatados y vidas (mini versión de tu nave)
+		var otex: Texture2D = game.player.model.get("option_tex", null)
+		if otex:
+			var n_opt: int = game.player.options
+			for i in n_opt:
+				draw_texture_rect(otex, Rect2(52 + i * 10, 3, 8, 8), false)
+		var ptex: Texture2D = game.player.model.get("tex", null)
+		if ptex:
+			var nl: int = maxi(0, int(game.player.lives))
+			for i in nl:
+				draw_texture_rect(ptex, Rect2(SW - 12 - i * 10, 2, 9, 9), false)
 
 	if game.chain >= 2:
 		var size := 8 + int(chain_pop * 6.0)
@@ -141,40 +146,12 @@ func _draw() -> void:
 		draw_rect(bar.grow(1), OUTLINE)
 		draw_rect(Rect2(bar.position, Vector2(bar.size.x * r, bar.size.y)), Color("f4f4f4") if boss_hit > 0.0 else Color("b13e53"))
 
-	# barra de power-ups con niveles
-	var y := 224.0
-	var w := 312.0 / SLOT_LABELS.size()
-	for i in SLOT_LABELS.size():
-		var slot: String = game.slot_name(i)
-		var x := 4.0 + i * w
-		var rect := Rect2(x, y, w - 3.0, 15)
-		var selected: bool = game.power_cursor == i
-		var maxed: bool = game.player.slot_maxed(slot)
-		var lv: int = game.player.slot_level(slot)
-		var active_weapon: bool = game.player.weapon == slot.to_lower()
-		var fill := Color("29366f")
-		if selected:
-			fill = Color("ef7d57") if int(t * 8.0) % 2 == 0 else Color("b13e53")
-			if meter_pop > 0.0:
-				rect = rect.grow(meter_pop * 2.0)
-		var banned: bool = game.player.slot_banned(slot)
-		if banned:
-			fill = Color("1a1c2c")
-		draw_rect(rect.grow(1), OUTLINE)
-		draw_rect(rect, fill)
-		if banned:   # la facción no puede usar este power-up
-			draw_line(rect.position + Vector2(2, 2), rect.end - Vector2(2, 2), Color("b13e53"), 1.0)
-		var tc := Color("566c86") if maxed else Color("f4f4f4")
-		_txt(Vector2(rect.position.x, rect.position.y + 8), SLOT_LABELS[i], 8, tc, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x)
-		# pips de nivel
-		var px := rect.position.x + rect.size.x / 2.0 - 9.0
-		var cap: int = game.player.slot_cap(slot)
-		for k in 4:
-			var on := k < lv
-			var pc := Color("1a1c2c") if k < cap else Color("5d275d")
-			if on:
-				pc = Color("73eff7") if (active_weapon or not (slot == "RIPPLE" or slot == "LASER")) else Color("566c86")
-			draw_rect(Rect2(px + k * 5.0, rect.position.y + 11, 3, 2), pc)
+	# barra de power-ups con niveles (en cooperativo, una mitad por jugador)
+	if game.coop:
+		_draw_power_bar(game.player, 2.0, 156.0, true)
+		_draw_power_bar(game.player2, 162.0, 156.0, true)
+	else:
+		_draw_power_bar(game.player, 4.0, 312.0, false)
 
 	if banner_time > 0.0 and banner_text != "":
 		var show := true
@@ -200,7 +177,10 @@ func _draw_select() -> void:
 
 ## Paso 1: grilla de 8 facciones + panel con ventajas y carencias de la marcada.
 func _draw_factions() -> void:
-	_txt(Vector2(0, 16), "ELEGÍ TU FACCIÓN", 16, Color("ffcd75"), HORIZONTAL_ALIGNMENT_CENTER, SW)
+	var head := "ELEGÍ TU FACCIÓN"
+	if game.coop:
+		head = "JUGADOR %d: FACCIÓN" % game.select_player
+	_txt(Vector2(0, 16), head, 16, Color("ffcd75") if game.select_player == 1 else Color("73eff7"), HORIZONTAL_ALIGNMENT_CENTER, SW)
 	var keys: Array = game.faction_keys
 	var cw := 76.0
 	var ch := 50.0
@@ -253,7 +233,10 @@ func _draw_factions() -> void:
 func _draw_ships() -> void:
 	var fsel: Dictionary = SpriteGen.FACTIONS[game.chosen_faction()]
 	_txt(Vector2(0, 14), str(fsel["name"]), 8, Color("73eff7"), HORIZONTAL_ALIGNMENT_CENTER, SW)
-	_txt(Vector2(0, 27), "ELEGÍ TU NAVE", 16, Color("ffcd75"), HORIZONTAL_ALIGNMENT_CENTER, SW)
+	var head2 := "ELEGÍ TU NAVE"
+	if game.coop:
+		head2 = "JUGADOR %d: NAVE" % game.select_player
+	_txt(Vector2(0, 27), head2, 16, Color("ffcd75") if game.select_player == 1 else Color("73eff7"), HORIZONTAL_ALIGNMENT_CENTER, SW)
 	var cw := 100.0
 	var n_models: int = game.models.size()
 	for i in n_models:
@@ -420,7 +403,7 @@ func _draw_title() -> void:
 	_draw_logo_word("ESTELAR", SW / 2.0, 70.0, 4.0, 0.45)
 	if intro_t > 1.3:
 		_txt(Vector2(0, 116), "UN HOMENAJE A LOS MATAMARCIANOS DE LOS 80", 8, Color("94b0c2"), HORIZONTAL_ALIGNMENT_CENTER, SW)
-		var items := ["JUGAR", "RANKING"]
+		var items := ["1 JUGADOR", "2 JUGADORES", "RANKING"]
 		for i in items.size():
 			var sel: bool = i == game.title_sel
 			var label: String = items[i]
@@ -429,7 +412,9 @@ func _draw_title() -> void:
 			var col := Color("ffcd75") if sel else Color("566c86")
 			if sel and int(t * 4.0) % 2 == 0:
 				col = Color("f4f4f4")
-			_txt(Vector2(0, 140 + i * 14), label, 8 if not sel else 16, col, HORIZONTAL_ALIGNMENT_CENTER, SW)
+			_txt(Vector2(0, 138 + i * 15), label, 8 if not sel else 16, col, HORIZONTAL_ALIGNMENT_CENTER, SW)
+		if game.title_sel == 1:
+			_txt(Vector2(0, 200), "J1: FLECHAS + Z/X/C    J2: WASD + F/G/R    (O DOS JOYSTICKS)", 8, Color("94b0c2"), HORIZONTAL_ALIGNMENT_CENTER, SW)
 		_txt(Vector2(0, 226), "RÉCORD %08d" % int(game.save_d.get("best", 0)), 8, Color("ffcd75"), HORIZONTAL_ALIGNMENT_CENTER, SW)
 		_txt(Vector2(0, 237), "ARRIBA/ABAJO  ELEGIR    DISPARO  CONFIRMAR", 8, Color("566c86"), HORIZONTAL_ALIGNMENT_CENTER, SW)
 
@@ -449,3 +434,75 @@ func _draw_lunar_progress() -> void:
 		_txt(Vector2(x - 2, 29), letters[i], 8, Color("ffcd75") if reached else Color("566c86"))
 	var mx := bar.position.x + bar.size.x * pr
 	draw_rect(Rect2(mx - 2, 11, 4, 3), Color("f4f4f4"))
+
+
+# ===================================================================== cooperativo
+const SHORT_LABELS := ["SP", "MS", "RP", "LS", "FC"]
+
+
+## Etiqueta y options de cada jugador en cooperativo (J1 a la izquierda, J2 a la derecha).
+func _draw_player_status(p, right: bool) -> void:
+	var otex: Texture2D = p.model.get("option_tex", null)
+	var no: int = p.options
+	var col := Color("73eff7") if not right else Color("ffcd75")
+	var x := SW - 22.0 if right else 4.0
+	if p.out:
+		_txt(Vector2(SW - 52.0 if right else 4.0, 22), "J%d FUERA" % p.pid, 8, Color("566c86"))
+		return
+	_txt(Vector2(x, 22), "J%d" % p.pid, 8, col)
+	for i in no:
+		if otex:
+			var ox := SW - 34.0 - i * 9.0 if right else 18.0 + i * 9.0
+			draw_texture_rect(otex, Rect2(ox, 15, 7, 7), false)
+
+
+## Vidas compartidas del equipo (arriba a la derecha), con las naves de los dos alternadas.
+func _draw_team_lives() -> void:
+	var t1: Texture2D = game.player.model.get("tex", null)
+	var t2: Texture2D = game.player2.model.get("tex", null)
+	var n: int = game.team_lives
+	_txt(Vector2(SW - 96, 11), "EQUIPO", 8, Color("94b0c2"))
+	for i in n:
+		var tex: Texture2D = t1 if i % 2 == 0 else t2
+		if tex:
+			draw_texture_rect(tex, Rect2(SW - 12 - i * 9, 2, 8, 8), false)
+
+
+## Barra de power-ups de un jugador.
+func _draw_power_bar(p, x0: float, width: float, short: bool) -> void:
+	var y := 224.0
+	var w := width / SLOT_LABELS.size()
+	for i in SLOT_LABELS.size():
+		var slot: String = game.slot_name(i)
+		var x := x0 + i * w
+		var rect := Rect2(x, y, w - 3.0, 15)
+		var selected: bool = int(p.power_cursor) == i
+		var maxed: bool = p.slot_maxed(slot)
+		var lv: int = p.slot_level(slot)
+		var active_weapon: bool = p.weapon == slot.to_lower()
+		var fill := Color("29366f")
+		if p.out:
+			fill = Color("1a1c2c")
+		if selected:
+			fill = Color("ef7d57") if int(t * 8.0) % 2 == 0 else Color("b13e53")
+			if meter_pop > 0.0:
+				rect = rect.grow(meter_pop * 2.0)
+		var banned: bool = p.slot_banned(slot)
+		if banned:
+			fill = Color("1a1c2c")
+		draw_rect(rect.grow(1), OUTLINE)
+		draw_rect(rect, fill)
+		if banned:   # la facción no puede usar este power-up
+			draw_line(rect.position + Vector2(2, 2), rect.end - Vector2(2, 2), Color("b13e53"), 1.0)
+		var tc := Color("566c86") if maxed else Color("f4f4f4")
+		var label: String = SHORT_LABELS[i] if short else SLOT_LABELS[i]
+		_txt(Vector2(rect.position.x, rect.position.y + 8), label, 8, tc, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x)
+		var pw := 4.0 if short else 5.0
+		var px := rect.position.x + rect.size.x / 2.0 - pw * 2.0 + 1.0
+		var cap: int = p.slot_cap(slot)
+		for k in 4:
+			var on := k < lv
+			var pc := Color("1a1c2c") if k < cap else Color("5d275d")
+			if on:
+				pc = Color("73eff7") if (active_weapon or not (slot == "RIPPLE" or slot == "LASER")) else Color("566c86")
+			draw_rect(Rect2(px + k * pw, rect.position.y + 11, pw - 2.0, 2), pc)

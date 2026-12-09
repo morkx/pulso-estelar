@@ -427,6 +427,18 @@ static func make_set(level: Dictionary) -> Dictionary:
 		var rock_pal := _cols(["333c57", "566c86", "94b0c2", "f4f4f4"])
 		out["rock"] = make_side(rng, 12, 10, "", "rock", rock_pal, Color("333c57"), Color.WHITE, Color.WHITE, 0, 0.2)
 		out["rock_big"] = make_side(rng, 18, 15, "", "rock_big", rock_pal, Color("333c57"), Color.WHITE, Color.WHITE, 0, 0.2)
+	if level.get("bg", "") == "station":
+		# nivel final: el jefe es el reactor de la estación, y hay muros de bloques
+		var fs := _pick_faction(rng, fk)
+		var fd: Dictionary = FACTIONS[fs]
+		var skins: Array = fd["skins"]
+		var glows: Array = fd["glows"]
+		var trims: Array = fd["trims"]
+		var spal := _cols(skins[0])
+		out["boss"] = make_side(rng, 60, 60, fs, "core", spal, Color(trims[0]), Color(glows[0]), Color(fd["patch"]), 0, 0.0)
+		out["block"] = make_side(rng, 12, 12, fs, "block", spal, Color(trims[0]), Color(glows[0]), Color(fd["patch"]), 0, float(fd["grime"]))
+		fac["boss"] = fs
+		fac["block"] = fs
 	var f3 := _pick_faction(rng, fk)
 	fac["groundtank"] = f3
 	out["groundtank"] = faction_ship(rng, f3, "groundtank", 14, 16, true)
@@ -1032,6 +1044,10 @@ static func make_side(rng: RandomNumberGenerator, w: int, h: int, fk: String, ro
 			_side_buggy(g)
 		"rock", "rock_big":
 			_rock(g, rng)
+		"core":
+			_station_core(g, rng)
+		"block":
+			_station_block(g)
 	return _render(g, pal, trim, glow, patch, pattern, grime, rng, true)
 
 
@@ -1245,6 +1261,42 @@ static func _side_buggy(g: Grid) -> void:
 	_r(g, 0, W * 0.06, H * 0.55, H * 0.72, ENGINE)
 	g.setx(0, int(H * 0.62), GLOW)
 	g.linex(W * 0.4, H * 0.3, W * 0.36, 0, GUN)                                           # antena
+
+
+## Reactor de la estación (jefe final): anillos concéntricos, placas de blindaje y emisores.
+static func _station_core(g: Grid, rng: RandomNumberGenerator) -> void:
+	var W := float(g.w)
+	var H := float(g.h)
+	var c := Vector2(W / 2.0, H / 2.0)
+	var r := minf(W, H) / 2.0 - 1.0
+	g.ellx(c.x, c.y, r, r, HULL)
+	g.ellx(c.x, c.y, r * 0.82, r * 0.82, ENGINE)
+	g.ellx(c.x, c.y, r * 0.7, r * 0.7, WING)
+	g.ellx(c.x, c.y, r * 0.48, r * 0.48, TRIM)
+	g.ellx(c.x, c.y, r * 0.34, r * 0.34, COCKPIT)
+	g.ellx(c.x, c.y, r * 0.16, r * 0.16, GLOW)
+	# emisores alrededor
+	var n := rng.randi_range(6, 10)
+	for k in n:
+		var a := TAU * k / n
+		var p1 := c + Vector2.from_angle(a) * r * 0.72
+		var p2 := c + Vector2.from_angle(a) * r
+		g.linex(p1.x, p1.y, p2.x, p2.y, GUN)
+	# rendijas de las placas de blindaje
+	for k in 4:
+		var a2 := TAU * k / 4.0 + PI / 4.0
+		var q1 := c + Vector2.from_angle(a2) * r * 0.5
+		var q2 := c + Vector2.from_angle(a2) * r * 0.8
+		g.linex(q1.x, q1.y, q2.x, q2.y, E)
+
+
+## Bloque de muro de la estación (se rompe a tiros).
+static func _station_block(g: Grid) -> void:
+	g.rectx(0, g.w - 1, 0, g.h - 1, HULL)
+	g.rectx(1, g.w - 2, 1, g.h - 2, WING)
+	g.rectx(2, g.w - 3, 2, g.h - 3, HULL)
+	g.setx(g.w / 2, g.h / 2, GLOW)
+	g.setx(g.w / 2 - 1, g.h / 2, GLOW)
 
 
 ## Roca lunar irregular.

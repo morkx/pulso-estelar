@@ -2,7 +2,7 @@
 
 **Jugar en el navegador:** https://morkx.github.io/pulso-estelar/ 
 
-Matamarcianos (shmup) pixel art con **5 sectores procedurales** (incluida una etapa lunar en vehículo) que alternan scroll **horizontal** (estilo *Life Force*) y **vertical** (estilo *Alpha Mission* / *Terra Force*), barra de power-ups a lo Gradius y todo el énfasis puesto en que **matar se sienta bien**.
+Matamarcianos (shmup) pixel art con **6 sectores procedurales** (incluida una etapa lunar en vehículo y un final dentro de una estación espacial gigante) que alternan scroll **horizontal** (estilo *Life Force*) y **vertical** (estilo *Alpha Mission* / *Terra Force*), barra de power-ups a lo Gradius y todo el énfasis puesto en que **matar se sienta bien**.
 
 Motor: **Godot 4.3 o superior** (libre, licencia MIT). Todo en GDScript.
 
@@ -143,3 +143,67 @@ Se activan solos al tocar la pantalla (también en la versión web) y se ocultan
 - **AUTO:** disparo automático, encendido por defecto.
 - Arriba a la derecha: **pausa** y **pantalla completa**.
 - En pantallas táctiles el juego escala para llenar la pantalla. Jugalo con el celular **horizontal**.
+
+## Cooperativo local (2 jugadores)
+
+En la presentación elegí **2 JUGADORES**. Cada uno elige su facción y su nave (primero J1, después J2) y juegan juntos en la misma pantalla, como en *Life Force*.
+
+| | Jugador 1 | Jugador 2 |
+|---|---|---|
+| Mover | Flechas | WASD |
+| Fuego | Z / Espacio | F |
+| Power | X | G |
+| Salto (etapa lunar) | C | R |
+| Joystick | el primero que se conecte | el segundo |
+
+- **Vidas compartidas:** el equipo tiene un solo contador (promedio de las vidas iniciales de las dos naves + 2, máximo 6). Cada muerte descuenta del contador; si está en cero, el que muere queda fuera hasta que el equipo gane una vida extra, y entonces vuelve solo. La partida termina cuando los dos están fuera.
+- **Barra de power-ups propia** (mitad izquierda J1, mitad derecha J2). Las cápsulas y los prisioneros los agarra quien llegue primero.
+- Los enemigos apuntan al jugador más cercano. El puntaje es del equipo y entra al ranking como "COOPERATIVO".
+- Las vidas extra van al contador del equipo.
+- **Etapa lunar:** el **jugador 1 maneja el vehículo** y el **jugador 2 vuela** escoltándolo (al estilo de los clásicos de jeep y helicóptero). La nave que vuela no puede bajar al suelo: si lo toca, explota.
+- Los controles táctiles son sólo para un jugador.
+
+## Nivel final: la estación espacial (Sector 6)
+
+Todo el sector transcurre **dentro de una estación espacial gigante**: un túnel que serpentea y se angosta, paredes sólidas, torretas y tanques en las paredes y **muros de bloques** que hay que romper a tiros para pasar.
+
+La estación pertenece a una facción que todavía no enfrentaste y toma su estética (diseños originales):
+
+| Facción | Estación | Paredes |
+|---|---|---|
+| Dominio | Fortaleza orbital | paneles grises con ventanas iluminadas |
+| Colectivo | Nodo central | circuitos expuestos con nodos verdes |
+| Alianza | Base estelar | paneles claros con franjas y luces azules |
+| Enjambre | Nido madre | carne con venas que laten |
+| Corsarios | Guarida de chatarra | chapa oxidada con franjas de peligro |
+| Clanes | Ciudadela del clan | costillas de bronce |
+| Legión | Colmena de hangares | franjas diagonales de hangar |
+| Resistencia | Base asteroide | roca con vigas de metal |
+
+Al final el túnel se abre en la **cámara del reactor** (el jefe). Al destruirlo, el reactor colapsa: **huida a toda velocidad** entre explosiones por los túneles, la estación explota detrás y aparece **MISIÓN CUMPLIDA**. Después empieza una vuelta nueva, más difícil.
+
+## Salto al hiperespacio
+
+Al derrotar a cada jefe (y al escapar de la estación), la nave salta a la velocidad de la luz:
+carga energía retrocediendo y vibrando, se estira y sale disparada dejando una estela, las estrellas
+se vuelven líneas y todo termina en un destello blanco. En la etapa lunar el vehículo se transforma
+en nave antes de saltar. Lógica en `main.gd::_hyperspace_jump`, `player.gd::_warp` y `background.gd` (`warp`).
+
+## Ataques especiales de los jefes
+
+Cada jefe tiene, además de sus ataques sorteados, un **ataque especial de su facción**, que anuncia
+con su nombre cada 7,5 s (5,5 s en la última fase):
+
+| Facción | Especial | Qué hace |
+|---|---|---|
+| Alianza | Lanza fásica | Línea de aviso que te sigue y luego un rayo de precisión |
+| Dominio | Escuadra de interceptores | 6 cazas en formación + andanada lateral |
+| Resistencia | Salva de misiles | 8 misiles teledirigidos |
+| Clanes | Embestida del clan | Carga contra vos y explota en un anillo disruptor |
+| Colectivo | Rayo de asimilación | Te atrae hacia él mientras se repara |
+| Legión | Enjambre | 10 interceptores rápidos en dos alas |
+| Corsarios | Andanada de chatarra | Escopetazo lento + minas que estallan en anillo |
+| Enjambre | Eclosión | Huevos que se abren en criaturas + rocío de plasma |
+
+Código: `enemy.gd` (`SPECIALS`, `_start_special`, `_update_special`) y las balas especiales
+`seek` / `mine` / `hatch` en `bullet.gd`. Los jefes de sectores "mixtos" usan la lanza fásica.

@@ -34,7 +34,7 @@ func _process(delta: float) -> void:
 	if dead:
 		return
 	t += delta
-	var p = game.player
+	var p = game.target_player(position)
 	if kind == "capsule" and game.is_lunar():
 		_lunar_capsule(delta)
 	elif kind == "capsule":
@@ -80,7 +80,7 @@ func _process(delta: float) -> void:
 ## Etapa lunar: la cápsula cae con gravedad, rebota en el suelo y viaja con el terreno,
 ## así el vehículo la junta pasando por encima (o saltando si viene alta). El imán sigue andando.
 func _lunar_capsule(delta: float) -> void:
-	var p = game.player
+	var p = game.target_player(position)
 	var pp: Vector2 = p.position
 	if p.alive and position.distance_to(pp) < float(game.magnet_radius):
 		vel = vel.lerp((pp - position).normalized() * 190.0, 6.0 * delta)

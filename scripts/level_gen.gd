@@ -49,7 +49,27 @@ const THEMES := [
 		"tones_b": ["333c57", "566c86", "94b0c2", "f4f4f4"], "accent_b": "73eff7",
 		"tones_c": ["257179", "38b764", "a7f070", "f4f4f4"], "accent_c": "73eff7",
 	},
+	{
+		# NIVEL FINAL: el interior de una estación espacial gigante (túneles)
+		"key": "station", "dir": "h", "bg": "station", "scroll": 50.0, "final": true,
+		"bg_color": "07070d", "wall": "333c57", "wall_light": "41a6f6", "accent": "ffcd75",
+		"words": ["ESTACIÓN"],
+		"tones_a": ["29366f", "3b5dc9", "41a6f6", "73eff7"], "accent_a": "ffcd75",
+		"tones_b": ["5d275d", "b13e53", "ef7d57", "ffcd75"], "accent_b": "73eff7",
+		"tones_c": ["333c57", "566c86", "94b0c2", "f4f4f4"], "accent_c": "ffcd75",
+	},
 ]
+
+## La estación final toma la estética de la facción que la defiende (diseños originales).
+const STATION_NAMES := {
+	"alianza": "BASE ESTELAR", "dominio": "FORTALEZA ORBITAL", "resistencia": "BASE ASTEROIDE",
+	"clanes": "CIUDADELA DEL CLAN", "colectivo": "NODO CENTRAL", "legion": "COLMENA DE HANGARES",
+	"corsarios": "GUARIDA DE CHATARRA", "enjambre": "NIDO MADRE",
+}
+const STATION_STYLE := {
+	"alianza": "clean", "dominio": "panels", "resistencia": "rock", "clanes": "ribs",
+	"colectivo": "circuits", "legion": "hangar", "corsarios": "hazard", "enjambre": "organic",
+}
 
 const SYLLABLES := ["KRA", "VOR", "ZEL", "THU", "MAG", "NOX", "RAX", "QUA", "DRA", "LUM", "SYL", "OR", "GAN", "TEK", "IX", "ULM"]
 const BOSS_ATTACKS := ["fan", "spiral", "ring", "stream", "curtain", "cross"]
@@ -69,9 +89,12 @@ static func generate(index: int, seed_v: int, loop: int, factions: Array = []) -
 	lvl["name"] = "SECTOR %d · %s %s" % [index + 1, words[rng.randi() % words.size()], _alien_name(rng)]
 
 	var diff := float(index) * 0.6 + loop * 2.0
-	var length := 48.0 + index * 4.0
-	var walled: bool = theme["bg"] in ["organic", "magma"]
+	var length := 48.0 + mini(index, 4) * 4.0
+	var walled: bool = theme["bg"] in ["organic", "magma", "station"]
 	var lo := 0.24 if walled else 0.12
+	if theme["bg"] == "station":
+		lo = 0.32   # túneles angostos
+		length = 58.0
 	var hi := 1.0 - lo
 	var events := []
 	var t := 0.5
@@ -126,9 +149,28 @@ static func generate(index: int, seed_v: int, loop: int, factions: Array = []) -
 
 	events.append([length + 3.0, "boss", {}])
 	events.sort_custom(func(a, b): return a[0] < b[0])
-	# facción enemiga de cada sector; el último sector = todas las flotas
+	# muros de bloques que hay que romper a tiros (sólo en la estación)
+	if theme["bg"] == "station":
+		var tb := rng.randf_range(5.0, 8.0)
+		while tb < length - 4.0:
+			events.append([tb, "blockwall", {"gap": rng.randf() < 0.4, "layers": rng.randi_range(1, 2)}])
+			tb += rng.randf_range(6.0, 9.0)
+		events.sort_custom(func(a, b): return a[0] < b[0])
+
+	# facción enemiga de cada sector: el penúltimo = todas las flotas;
+	# el último (la estación) = una facción que todavía no enfrentaste
 	if not factions.is_empty():
-		lvl["faction"] = factions[index % factions.size()] if index < THEMES.size() - 1 else "mixta"
+		var last := THEMES.size() - 1
+		if index % THEMES.size() == last:
+			lvl["faction"] = factions[mini(last - 1, factions.size() - 1)]
+		elif index % THEMES.size() == last - 1:
+			lvl["faction"] = "mixta"
+		else:
+			lvl["faction"] = factions[index % factions.size()]
+	if theme["bg"] == "station":
+		var fk: String = lvl.get("faction", "dominio")
+		lvl["name"] = "SECTOR %d · %s %s" % [index + 1, STATION_NAMES.get(fk, "ESTACIÓN"), _alien_name(rng)]
+		lvl["station_style"] = STATION_STYLE.get(fk, "panels")
 	lvl["diff"] = diff
 	if theme.get("mode", "") == "buggy":
 		lvl["events"] = []     # en la etapa lunar las apariciones dependen de la distancia

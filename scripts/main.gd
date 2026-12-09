@@ -75,10 +75,13 @@ var score := 0
 var shown_score := 0.0
 var next_extra_life: int = EXTRA_LIFE_AT[0]
 var extra_lives_given := 0
-var lives := 3
+var player2                 # segundo jugador (cooperativo)
+var coop := false
+var select_player := 1      # quién está eligiendo facción/nave
+var team_lives := 0         # cooperativo: vidas compartidas por el equipo
+const MAX_TEAM_LIVES := 6
 var chain := 0
 var chain_timer := 0.0
-var power_cursor := -1
 var gem_pitch := 1.0
 var gem_timer := 0.0
 var can_restart := false
@@ -159,6 +162,11 @@ func _ready() -> void:
 	player = Player.new()
 	player.game = self
 	layer_player.add_child(player)
+	player2 = Player.new()
+	player2.game = self
+	player2.pid = 2
+	player2.prefix = "p2_"
+	layer_player.add_child(player2)
 
 	new_game()
 
@@ -175,9 +183,13 @@ func new_game() -> void:
 	shown_score = 0.0
 	next_extra_life = EXTRA_LIFE_AT[0]
 	extra_lives_given = 0
-	lives = 3
+	for p in [player, player2]:
+		p.lives = 3
+		p.power_cursor = -1
+		p.out = false
+		p.alive = false
+		p.visible = false
 	chain = 0
-	power_cursor = -1
 	loop = 0
 	can_restart = false
 	run_seed = FIXED_SEED if FIXED_SEED != 0 else randi_range(1, 99999)
@@ -192,6 +204,7 @@ func new_game() -> void:
 func _smoke_run() -> void:
 	print("SMOKE: presentación")
 	await get_tree().create_timer(1.5).timeout
+	coop = true
 	_open_select()
 	select_phase = "ship"
 	models = SpriteGen.player_models(run_seed, chosen_faction())
@@ -200,12 +213,17 @@ func _smoke_run() -> void:
 	var fks: Array = SpriteGen.FACTIONS.keys()
 	for k in LevelGen.count():
 		var ms: Array = SpriteGen.player_models(run_seed + k, fks[k % fks.size()])
+		var ms2: Array = SpriteGen.player_models(run_seed + k + 50, fks[(k + 3) % fks.size()])
 		player.set_model(ms[k % ms.size()])
-		lives = 99
+		player2.set_model(ms2[(k + 1) % ms2.size()])
 		start_level(k)
-		player.respawn(player.position)
-		player.invuln = 9999.0
-		player.autofire = true
+		team_lives = 99
+		for p in players():
+			p.lives = 99
+			p.out = false
+			p.respawn(p.position)
+			p.invuln = 9999.0
+			p.autofire = true
 		print("SMOKE: sector %d  %s  (%s)" % [k + 1, level["name"], level.get("faction", "")])
 		await get_tree().create_timer(6.0).timeout
 		if boss == null:
@@ -215,6 +233,23 @@ func _smoke_run() -> void:
 			print("SMOKE:   jefe con %d%% de vida tras 9 s de fuego automático" % int(100.0 * boss.hp / boss.max_hp))
 		else:
 			print("SMOKE:   jefe destruido")
+	# un ataque especial de cada facción
+	start_level(0)
+	team_lives = 99
+	await get_tree().create_timer(1.0).timeout
+	_start_boss()
+	await get_tree().create_timer(3.0).timeout
+	for fk in SpriteGen.FACTIONS.keys():
+		if boss == null or not is_instance_valid(boss):
+			break
+		boss.faction = fk
+		boss.hp = boss.max_hp
+		boss._start_special()
+		print("SMOKE: especial %s" % fk)
+		await get_tree().create_timer(3.0).timeout
+	# salto al hiperespacio
+	print("SMOKE: hiperespacio")
+	await _hyperspace_jump()
 	print("SMOKE OK")
 	get_tree().quit()
 
@@ -228,8 +263,10 @@ func _open_title() -> void:
 	show_ranking = false
 	_clear_entities()
 	lunar.stop()
-	player.alive = false
-	player.visible = false
+	for p in [player, player2]:
+		p.alive = false
+		p.visible = false
+		p.set_buggy(false)
 	var menu_bg: Dictionary = LevelGen.THEMES[3].duplicate()
 	menu_bg["seed"] = run_seed
 	fwd = Vector2.RIGHT
@@ -274,7 +311,7 @@ func _update_title(delta: float) -> void:
 	elif title_t > 10.0:
 		show_ranking = false
 	if Input.is_action_just_pressed("move_up") or Input.is_action_just_pressed("move_down"):
-		title_sel = 1 - title_sel
+		title_sel = (title_sel + (2 if Input.is_action_just_pressed("move_up") else 1)) % 3
 		title_t = 1.0
 		show_ranking = false
 		Sfx.play("select", -6.0, 1.0, 0.0)
@@ -283,7 +320,8 @@ func _update_title(delta: float) -> void:
 			show_ranking = false
 			title_t = 1.0
 			return
-		if title_sel == 0:
+		if title_sel <= 1:
+			coop = title_sel == 1
 			Sfx.play("explode_big", -4.0, 1.0, 0.0)
 			Juice.flash(Color(1, 1, 1, 0.7), 0.3)
 			Juice.shake(0.5)
@@ -341,7 +379,7 @@ func _update_name_entry(delta: float) -> void:
 		var fk: String = player.model.get("faction_key", "dominio")
 		var entry := {
 			"name": entry_name(), "score": score,
-			"faction": SpriteGen.FACTIONS[fk]["short"], "sector": level_idx + 1,
+			"faction": "COOPERATIVO" if coop else SpriteGen.FACTIONS[fk]["short"], "sector": level_idx + 1,
 		}
 		var res: Array = SaveData.add_entry(save_d, entry)
 		new_rank = res[0]
@@ -358,8 +396,11 @@ func _open_select() -> void:
 	state = "select"
 	select_phase = "faction"
 	_clear_entities()
-	player.alive = false
-	player.visible = false
+	for p in [player, player2]:
+		p.alive = false
+		p.visible = false
+	select_player = 1
+	player.prefix = "p1_" if coop else ""
 	faction_keys = SpriteGen.FACTIONS.keys()
 	faction_icons.clear()
 	for fk in faction_keys:
@@ -436,25 +477,56 @@ func _update_select(delta: float) -> void:
 		Juice.flash(Color(0.45, 0.94, 0.97, 0.25), 0.15)
 	elif Input.is_action_just_pressed("fire"):
 		var m: Dictionary = models[select_idx].duplicate(true)
+		var who = current_selector()
 		if SaveData.is_unlocked(save_d, "LEYENDA"):
 			_add_bonus_perk(m)
-		player.set_model(m)
-		lives = maxi(1, 3 + int(player.fmods.get("lives", 0)))
-		_apply_unlocks()
+		who.set_model(m)
+		who.lives = maxi(1, 3 + int(who.fmods.get("lives", 0)))
+		_apply_unlocks(who)
 		Sfx.play("powerup", -2.0, 1.0, 0.0)
 		Juice.flash(Color(1, 1, 1, 0.5), 0.25)
 		Juice.shake(0.3)
-		start_level(0)
-		player.respawn(player.position)
+		if coop and select_player == 1:
+			# ahora elige el jugador 2
+			select_player = 2
+			select_phase = "faction"
+			select_t = 0.0
+			return
+		_begin_run()
+
+
+func _begin_run() -> void:
+	if coop:
+		# vidas del equipo: promedio de las iniciales de cada nave + 2 (máx. 6)
+		team_lives = clampi(int(round((player.lives + player2.lives) / 2.0)) + 2, 3, MAX_TEAM_LIVES)
+	start_level(0)
+	for p in players():
+		p.out = false
+		p.respawn(p.position)
+
+
+## Vidas a mostrar: las del equipo en cooperativo, las del jugador en solitario.
+func shown_lives() -> int:
+	return team_lives if coop else int(player.lives)
+
+
+## Cooperativo: si el equipo tiene vidas, los jugadores que estaban fuera vuelven.
+func _revive_out_players() -> void:
+	for p in players():
+		if p.out and team_lives > 0 and state in ["play", "boss", "boss_warning"]:
+			team_lives -= 1
+			p.out = false
+			p.respawn(_spawn_point(p))
+			hud.banner("¡J%d VUELVE AL COMBATE!" % p.pid, 1.4)
 
 
 ## Beneficios desbloqueados por récords anteriores (se aplican al iniciar la partida).
-func _apply_unlocks() -> void:
+func _apply_unlocks(p) -> void:
 	if SaveData.is_unlocked(save_d, "VETERANO"):
-		lives += 1
-	lives = mini(lives, 4)   # nunca empezar con más de 4
+		p.lives += 1
+	p.lives = mini(p.lives, 4)   # nunca empezar con más de 4
 	if SaveData.is_unlocked(save_d, "AS"):
-		player.fmods["shield_bonus"] = float(player.fmods.get("shield_bonus", 0.0)) + 1.0
+		p.fmods["shield_bonus"] = float(p.fmods.get("shield_bonus", 0.0)) + 1.0
 	magnet_radius = 110.0 if SaveData.is_unlocked(save_d, "IMÁN") else 56.0
 	chain_bonus = 1 if SaveData.is_unlocked(save_d, "ÉLITE") else 0
 
@@ -484,8 +556,10 @@ func start_level(i: int) -> void:
 	var n_levels := LevelGen.count()
 	loop = i / n_levels
 	var rf: Array = SpriteGen.run_factions(run_seed + loop * 1000)
-	var mine: String = player.model.get("faction_key", "")
-	rf = rf.filter(func(k): return k != mine)   # tu facción nunca es enemiga
+	var mine: Array = []
+	for p in players():
+		mine.append(p.model.get("faction_key", ""))
+	rf = rf.filter(func(k): return not mine.has(k))   # tu facción nunca es enemiga
 	level = LevelGen.generate(i % n_levels, run_seed * 10 + i, loop, rf)
 	enemy_textures = SpriteGen.make_set(level)
 	if level["dir"] == "h":
@@ -498,15 +572,11 @@ func start_level(i: int) -> void:
 	_clear_entities()
 	bg.setup(level, fwd)
 	RenderingServer.set_default_clear_color(Color(level.get("bg_color", "1a1c2c")))
-	player.set_forward(fwd)
-	player.position = lane_point(0.5, along_len() - 40.0)
 	if is_lunar():
 		lunar.setup(level, run_seed * 10 + i)
-		player.position = Vector2(92, 150)
-		player.set_buggy(true)
 	else:
 		lunar.stop()
-		player.set_buggy(false)
+	_place_players()
 	level_time = -3.0
 	event_i = 0
 	state = "play"
@@ -518,7 +588,8 @@ func start_level(i: int) -> void:
 	var fk: String = level.get("faction", "dominio")
 	var fname: String = "TODAS LAS FLOTAS" if fk == "mixta" else "FLOTA " + str(SpriteGen.FACTIONS[fk]["name"])
 	if is_lunar():
-		hud.banner(title, 3.2, false, "PATRULLA LUNAR  ·  SALTÁ CON ARRIBA o C  ·  %s" % fname)
+		var hint := "J1 MANEJA · J2 VUELA" if coop else "SALTÁ CON ARRIBA o C"
+		hud.banner(title, 3.2, false, "PATRULLA LUNAR  ·  %s  ·  %s" % [hint, fname])
 	else:
 		hud.banner(title, 2.8, false, "%s  ·  SEMILLA %d" % [fname, run_seed])
 
@@ -555,6 +626,63 @@ func lane_point(lat: float, depth: float) -> Vector2:
 
 func depth_of(p: Vector2) -> float:
 	return along_len() * 0.5 - (p - play_center()).dot(fwd)
+
+
+# ===================================================================== jugadores
+func players() -> Array:
+	return [player, player2] if coop else [player]
+
+
+## El jugador vivo más cercano a pos (para que los enemigos apunten y los objetos vuelen).
+func target_player(pos: Vector2):
+	var best = player
+	var best_d := INF
+	for p in players():
+		if p.alive and not p.out:
+			var d: float = pos.distance_squared_to(p.position)
+			if d < best_d:
+				best_d = d
+				best = p
+	return best
+
+
+func all_out() -> bool:
+	for p in players():
+		if not p.out:
+			return false
+	return true
+
+
+func current_selector():
+	return player2 if select_player == 2 else player
+
+
+## Ubica a los jugadores al empezar un sector. Etapa lunar en cooperativo:
+## el jugador 1 maneja el vehículo y el jugador 2 vuela (al estilo de los clásicos con jeep y helicóptero).
+func _place_players() -> void:
+	var ps := players()
+	for i in ps.size():
+		var p = ps[i]
+		p.set_forward(fwd)
+		var lat := 0.5 if ps.size() == 1 else (0.38 if i == 0 else 0.62)
+		p.position = lane_point(lat, along_len() - 40.0)
+		if is_lunar() and i == 0:
+			p.position = Vector2(92, 150)
+			p.set_buggy(true)
+		elif is_lunar():
+			p.position = Vector2(70, 90)
+			p.set_buggy(false)
+		else:
+			p.set_buggy(false)
+
+
+func _spawn_point(p) -> Vector2:
+	if is_lunar():
+		return Vector2(92, 150) if p.buggy else Vector2(70, 90)
+	var lat := 0.5
+	if coop:
+		lat = 0.38 if p.pid == 1 else 0.62
+	return lane_point(lat, along_len() - 40.0)
 
 
 ## Etapa lunar (vehículo terrestre).
@@ -642,8 +770,9 @@ func _process(delta: float) -> void:
 
 	_update_level(delta)
 
-	if Input.is_action_just_pressed("power") and player.alive:
-		_activate_power()
+	for p in players():
+		if p.alive and Input.is_action_just_pressed(p.act("power")):
+			_activate_power(p)
 
 	_cleanup()      # primero: sacar de las listas lo que ya fue liberado
 	_collisions()
@@ -691,6 +820,8 @@ func _run_event(ev: Array) -> void:
 			_spawn_def(d, float(d.get("lat", 0.5)), -1, d.get("capsule", false))
 		"wallunit":
 			_spawn_wall_unit(d)
+		"blockwall":
+			_spawn_block_wall(d)
 		"boss":
 			_start_boss()
 		"text":
@@ -707,6 +838,24 @@ func _spawn_wall_unit(d: Dictionary) -> void:
 	pos = with_lat(pos, lim.x if e == 0 else lim.y)
 	var params := {"edge": e, "drive": float(d.get("drive", 0.0)), "hp_mul": 1.0 + loop * 0.5}
 	spawn_enemy(d["kind"], "wall", pos, params, -1, false)
+
+
+## Estación final: una columna de bloques que cierra el túnel (hay que abrirse paso a tiros).
+func _spawn_block_wall(d: Dictionary) -> void:
+	if not bg.has_walls:
+		return
+	var layers: int = d.get("layers", 1)
+	for col in layers:
+		var pos := lane_point(0.5, -10.0 - col * 12.0)
+		var lim: Vector2 = bg.lateral_limits(pos)
+		var lat := lim.x + 6.0
+		var gap_at := -1.0
+		if d.get("gap", false):
+			gap_at = randf_range(lim.x + 20.0, lim.y - 20.0)
+		while lat < lim.y - 4.0:
+			if gap_at < 0.0 or absf(lat - gap_at) > 12.0:
+				spawn_enemy("block", "ground", with_lat(pos, lat), {"hp_mul": 1.0 + loop * 0.5}, -1, false)
+			lat += 12.0
 
 
 func _new_squad(count: int, capsule: bool) -> int:
@@ -872,34 +1021,39 @@ func _collisions() -> void:
 				b.kill()
 				break
 
-	if not player.alive:
+	for p in players():
+		_player_collisions(p)
+
+
+func _player_collisions(p) -> void:
+	if not p.alive:
 		return
-	var ppos: Vector2 = player.position
+	var ppos: Vector2 = p.position
 	for b in ebullets:
 		if not is_instance_valid(b) or b.dead:
 			continue
-		var r2: float = b.radius + player.radius
+		var r2: float = b.radius + p.radius
 		if ppos.distance_squared_to(b.position) < r2 * r2:
 			b.kill()
-			player.hit()
-			if not player.alive:
+			p.hit()
+			if not p.alive:
 				return
 	for e in enemies:
 		if not is_instance_valid(e) or e.dead or not e.active:
 			continue
 		var r3: float = e.radius * 0.8 + 4.0
 		if ppos.distance_squared_to(e.position) < r3 * r3:
-			player.hit()
+			p.hit()
 			if e.size_class <= 1:
 				e.take_hit(999.0, ppos)
-			if not player.alive:
+			if not p.alive:
 				return
 	for pk in pickups:
 		if not is_instance_valid(pk) or pk.dead:
 			continue
 		var r4: float = pk.radius + 8.0
 		if ppos.distance_squared_to(pk.position) < r4 * r4:
-			_collect(pk)
+			_collect(pk, p)
 
 
 ## Daño en área (misiles nivel 4)
@@ -969,6 +1123,12 @@ func on_enemy_killed(e) -> void:
 
 	# el tono de la explosión sube con la cadena (como las notas en Peggle)
 	var pitch_up := 1.0 + minf(chain, 25) * 0.014
+	if e.kind == "block":
+		spawn_explosion(pos, 0.6)
+		Sfx.play("explode_small", -12.0, 1.4, 0.15)
+		Juice.shake(0.05)
+		_squad_kill(e.squad_id, pos)
+		return
 	match e.size_class:
 		1:
 			spawn_explosion(pos, 1.0)
@@ -1046,6 +1206,9 @@ func on_boss_phase(_b) -> void:
 
 
 func on_boss_killed(b) -> void:
+	if level.get("bg", "") == "station":
+		_station_destroyed(b)
+		return
 	state = "boss_dead"
 	var tok := level_token
 	chain += 10
@@ -1089,10 +1252,114 @@ func on_boss_killed(b) -> void:
 	add_score(bonus)
 	hud.banner("SECTOR DESPEJADO  +%d" % bonus, 3.0)
 	Sfx.play("stage_clear", -2.0, 1.0, 0.0)
-	await get_tree().create_timer(3.5, false).timeout
+	await get_tree().create_timer(2.6, false).timeout
+	if tok != level_token:
+		return
+	await _hyperspace_jump()
 	if tok != level_token:
 		return
 	start_level(level_idx + 1)
+
+
+## Final: el reactor colapsa, hay que escapar a toda velocidad por los túneles y la estación explota.
+func _station_destroyed(b) -> void:
+	state = "boss_dead"
+	var tok := level_token
+	chain += 10
+	chain_timer = 3.0
+	cancel_bullets(true)
+	Juice.slowmo(1.6, 0.35)
+	var center: Vector2 = b.position
+	for i in 10:
+		spawn_explosion(center + Vector2(randf_range(-26, 26), randf_range(-26, 26)), randf_range(1.2, 2.4))
+		Sfx.play("explode_med", -3.0, randf_range(0.7, 1.0))
+		Juice.shake(0.35)
+		await get_tree().create_timer(0.14, false, false, true).timeout
+		if tok != level_token:
+			return
+	spawn_explosion(center, 5.5)
+	Sfx.play("explode_boss", 0.0, 0.85, 0.0)
+	Juice.flash(Color(1, 1, 1, 0.9), 0.6)
+	Juice.shake(1.0)
+	Juice.rumble(1.0, 1.0, 0.8)
+	var pts: int = b.score_value * (loop + 1)
+	add_score(pts)
+	spawn_popup(center, str(pts), Color("ffcd75"), 16)
+	b.queue_free()
+	boss = null
+	await get_tree().create_timer(1.2, false).timeout
+	if tok != level_token:
+		return
+	# ¡a escapar! el túnel se cierra de nuevo y todo va el doble de rápido
+	bg.chamber = false
+	hud.banner("¡EL REACTOR COLAPSA!  ¡ESCAPÁ!", 6.5, true)
+	Sfx.play("alarm", -2.0, 1.0, 0.0)
+	scroll_speed *= 2.2
+	bg.speed = scroll_speed
+	var elapsed := 0.0
+	while elapsed < 6.5:
+		var lat_pick := randf_range(0.0, PLAY_BOTTOM)
+		var p := Vector2(randf_range(0.0, W), lat_pick)
+		var lim: Vector2 = bg.lateral_limits(p)
+		# explosiones en las paredes (y alguna en el túnel)
+		var wall_lat := lim.x - randf_range(0.0, 12.0) if randf() < 0.5 else lim.y + randf_range(0.0, 12.0)
+		spawn_explosion(with_lat(p, wall_lat), randf_range(0.8, 2.0))
+		if randf() < 0.3:
+			Sfx.play("explode_small", -10.0, randf_range(0.6, 1.0))
+		Juice.shake(0.12)
+		await get_tree().create_timer(0.1, false).timeout
+		if tok != level_token:
+			return
+		elapsed += 0.1
+	# la estación explota detrás
+	Juice.flash(Color(1, 1, 1, 1.0), 1.2)
+	Sfx.play("explode_boss", 0.0, 0.7, 0.0)
+	Sfx.play_delayed("explode_boss", 0.4, -3.0, 0.55)
+	Juice.shake(1.0)
+	Juice.rumble(1.0, 1.0, 1.0)
+	for i in 14:
+		spawn_explosion(Vector2(randf_range(0.0, W), randf_range(0.0, PLAY_BOTTOM)), randf_range(2.0, 4.0))
+	var bonus := 50000 * (loop + 1)
+	add_score(bonus)
+	state = "clear"
+	hud.banner("¡ESTACIÓN DESTRUIDA!", 4.0, false, "MISIÓN CUMPLIDA  ·  +%d" % bonus)
+	Sfx.play_delayed("stage_clear", 1.0, -2.0, 1.0)
+	await get_tree().create_timer(3.5, false).timeout
+	if tok != level_token:
+		return
+	await _hyperspace_jump()
+	if tok != level_token:
+		return
+	start_level(level_idx + 1)   # nueva vuelta, más difícil
+
+
+## Salto a la velocidad de la luz al terminar el sector: carga, estiramiento, estela y destello.
+func _hyperspace_jump() -> void:
+	state = "warp"
+	cancel_bullets(true)
+	for e in enemies:
+		if is_instance_valid(e) and not e.dead:
+			if e.active:
+				e.take_hit(9999.0, e.position)
+			else:
+				e.queue_free()
+	for p in players():
+		if p.alive:
+			if p.buggy:
+				p.set_buggy(false)   # el vehículo lunar se convierte en nave para saltar
+			p.start_warp()
+	bg.warp = true
+	Sfx.play("warp", -1.0, 1.0, 0.0)
+	await get_tree().create_timer(0.75, false).timeout
+	Juice.shake(0.45)
+	Juice.rumble(0.6, 0.8, 0.6)
+	await get_tree().create_timer(0.55, false).timeout
+	Juice.flash(Color(0.9, 0.97, 1.0, 1.0), 0.6)
+	Juice.shake(0.3)
+	await get_tree().create_timer(0.7, false).timeout
+	bg.warp = false
+	for p in players():
+		p.end_warp()
 
 
 func _start_boss() -> void:
@@ -1109,10 +1376,12 @@ func _start_boss() -> void:
 	}
 	boss = spawn_enemy("boss", "boss", lane_point(0.5, -40.0), bp, -1, false)
 	state = "boss"
+	if level.get("bg", "") == "station":
+		bg.chamber = true      # el túnel se abre: la cámara del reactor
 
 
-func on_player_killed() -> void:
-	var pos: Vector2 = player.position
+func on_player_killed(p) -> void:
+	var pos: Vector2 = p.position
 	spawn_explosion(pos, 3.0)
 	Sfx.play("player_die", 0.0, 1.0, 0.0)
 	Juice.shake(0.9)
@@ -1120,16 +1389,29 @@ func on_player_killed() -> void:
 	Juice.slowmo(0.9, 0.3)
 	Juice.rumble(1.0, 1.0, 0.6)
 	chain = 0
-	power_cursor = -1
+	p.power_cursor = -1
 	# suelta cápsulas para recuperar algo del poder perdido
 	for i in 2:
 		spawn_pickup("capsule", pos, Vector2.from_angle(randf() * TAU) * 40.0)
-	lives -= 1
+	var dead_for_good := false
+	if coop:
+		# vidas compartidas: se descuenta del contador del equipo
+		if team_lives > 0:
+			team_lives -= 1
+		else:
+			dead_for_good = true
+	else:
+		p.lives -= 1
+		dead_for_good = p.lives < 0
 	var tok := level_token
 	await get_tree().create_timer(1.6, false).timeout
 	if tok != level_token:
 		return
-	if lives < 0:
+	if dead_for_good:
+		p.out = true
+		if not all_out():
+			hud.banner("SIN VIDAS EN EL EQUIPO: J%d FUERA" % p.pid, 1.8)
+			return
 		state = "gameover"
 		hud.banner("GAME OVER", 2.2)
 		await get_tree().create_timer(2.2, false).timeout
@@ -1138,11 +1420,9 @@ func on_player_killed() -> void:
 		_finish_run()
 	else:
 		cancel_bullets(true)
-		if is_lunar():
+		if is_lunar() and p.buggy:
 			lunar.clear_zone(0.0, 220.0)
-			player.respawn(Vector2(92, 150))
-		else:
-			player.respawn(lane_point(0.5, along_len() - 40.0))
+		p.respawn(_spawn_point(p))
 
 
 ## Convierte todas las balas enemigas en gemas de puntos que vuelan hacia la nave.
@@ -1155,9 +1435,9 @@ func cancel_bullets(to_gems: bool) -> void:
 		b.kill()
 
 
-func _collect(pk) -> void:
+func _collect(pk, p) -> void:
 	if pk.kind == "option":
-		if player.add_option():
+		if p.add_option():
 			spawn_popup(pk.position, "OPTION +1", Color("73eff7"), 16)
 			Sfx.play("powerup", -1.0, 1.2, 0.0)
 		else:
@@ -1169,33 +1449,34 @@ func _collect(pk) -> void:
 		pk.kill()
 		return
 	if pk.kind == "capsule":
-		power_cursor = (power_cursor + 1) % POWER_SLOTS.size()
+		p.power_cursor = (p.power_cursor + 1) % POWER_SLOTS.size()
 		Sfx.play("capsule", -3.0, 1.0, 0.03)
-		spawn_popup(pk.position, POWER_SLOTS[power_cursor], Color("ffcd75"))
+		spawn_popup(pk.position, POWER_SLOTS[p.power_cursor], Color("ffcd75"))
 		spawn_explosion(pk.position, 0.6, "sparks")
 		hud.pop_meter()
-		add_score(500 * int(player.fmods.get("loot", 1)))
+		add_score(500 * int(p.fmods.get("loot", 1)))
 	else:
 		gem_pitch = minf(gem_pitch + 0.03, 2.2)
 		gem_timer = 0.45
 		Sfx.play("gem", -9.0, gem_pitch, 0.0)
-		add_score(50 * int(player.fmods.get("loot", 1)))
+		add_score(50 * int(p.fmods.get("loot", 1)))
 	pk.kill()
 
 
-func _activate_power() -> void:
-	if power_cursor < 0:
+func _activate_power(p) -> void:
+	if p.power_cursor < 0:
 		return
-	var slot: String = POWER_SLOTS[power_cursor]
-	if not player.apply_power(slot):
+	var slot: String = POWER_SLOTS[p.power_cursor]
+	if not p.apply_power(slot):
 		Sfx.play("select", -6.0, 0.6, 0.0)   # "no se puede"
 		return
-	power_cursor = -1
+	p.power_cursor = -1
 	Sfx.play("powerup", -2.0, 1.0, 0.0)
 	Juice.flash(Color(0.45, 0.94, 0.97, 0.3), 0.18)
 	Juice.shake(0.15)
-	spawn_explosion(player.position, 1.2, "sparks")
-	hud.banner("%s  Lv%d!" % [slot, player.slot_level(slot)], 0.8)
+	spawn_explosion(p.position, 1.2, "sparks")
+	var who: String = ("J%d  " % p.pid) if coop else ""
+	hud.banner("%s%s  Lv%d!" % [who, slot, p.slot_level(slot)], 0.8)
 
 
 func add_score(n: int) -> void:
@@ -1206,8 +1487,13 @@ func add_score(n: int) -> void:
 			next_extra_life = EXTRA_LIFE_AT[extra_lives_given]
 		else:
 			next_extra_life += EXTRA_LIFE_EVERY
-		if lives < MAX_LIVES:
-			lives += 1
+		if coop and team_lives < MAX_TEAM_LIVES:
+			team_lives += 1
+			Sfx.play("powerup", -2.0, 1.3, 0.0)
+			hud.banner("¡VIDA EXTRA PARA EL EQUIPO!", 1.2)
+			_revive_out_players()
+		elif not coop and player.lives < MAX_LIVES:
+			player.lives += 1
 			Sfx.play("powerup", -2.0, 1.3, 0.0)
 			hud.banner("¡VIDA EXTRA!", 1.2)
 		else:

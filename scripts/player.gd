@@ -45,6 +45,15 @@ var t := 0.0
 var scrape_cd := 0.0
 var autofire := false   # sólo para la prueba automática
 
+# cooperativo
+var pid := 1              # 1 o 2
+var prefix := ""          # "" = un jugador (todas las teclas); "p1_" / "p2_" en cooperativo
+var lives := 3
+var power_cursor := -1
+var out := false          # sin vidas: ya no juega en esta partida
+var warping := false      # salto a la velocidad de la luz
+var warp_t := 0.0
+
 # vehículo lunar
 var buggy := false
 var vy := 0.0
@@ -155,6 +164,10 @@ func _process(delta: float) -> void:
 	t += delta
 	if not alive:
 		return
+	if warping:
+		_warp(delta)
+		queue_redraw()
+		return
 	if buggy:
 		_buggy(delta)
 		queue_redraw()
@@ -163,6 +176,18 @@ func _process(delta: float) -> void:
 	position += inp * speed() * delta
 	position.x = clampf(position.x, 8.0, MAX_X - 8.0)
 	position.y = clampf(position.y, 8.0, MAX_Y - 8.0)
+
+	# etapa lunar (cooperativo): la nave que vuela choca contra el suelo
+	if game.is_lunar() and game.lunar.active:
+		var gy: float = game.lunar.ground_y(position.x)
+		var floor_y := (gy if gy < 1.0e8 else 222.0) - 6.0
+		if position.y > floor_y:
+			position.y = floor_y
+			game.spawn_explosion(position + Vector2(0, 6), 0.4, "sparks")
+			if invuln <= 0.0:
+				_wall_crash()
+				if not alive:
+					return
 
 	# paredes sólidas: no se pueden atravesar y chocarlas es explotar
 	# (el escudo absorbe el choque; tras reaparecer, unos instantes de gracia)
@@ -214,7 +239,7 @@ func _process(delta: float) -> void:
 	missile_cd -= delta
 	muzzle -= delta
 	invuln -= delta
-	if Input.is_action_pressed("fire") or autofire or _touch_autofire():
+	if Input.is_action_pressed(act("fire")) or autofire or _touch_autofire():
 		if fire_cd <= 0.0:
 			_fire()
 		if levels["MISSILE"] > 0 and missile_cd <= 0.0:
@@ -226,8 +251,8 @@ func _process(delta: float) -> void:
 
 ## Movimiento: teclado/joystick, o el joystick táctil (analógico) si se está usando.
 func _move_input() -> Vector2:
-	var v := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	if game.touch != null:
+	var v := Input.get_vector(act("move_left"), act("move_right"), act("move_up"), act("move_down"))
+	if game.touch != null and prefix == "":
 		var ts: Vector2 = game.touch.stick
 		if ts.length() > 0.01:
 			return ts.limit_length(1.0)
@@ -235,7 +260,12 @@ func _move_input() -> Vector2:
 
 
 func _touch_autofire() -> bool:
-	return game.touch != null and game.touch.autofire_active()
+	return prefix == "" and game.touch != null and game.touch.autofire_active()
+
+
+## Nombre de la acción de este jugador ("fire" → "p2_fire" en cooperativo).
+func act(action: String) -> String:
+	return prefix + action
 
 
 func _sources() -> Array[Vector2]:
@@ -383,7 +413,7 @@ func set_buggy(on: bool) -> void:
 	else:
 		_apply_view()
 		for o in option_nodes:
-			o.visible = true
+			o.visible = alive
 	history.clear()
 
 
@@ -398,7 +428,7 @@ func _buggy(delta: float) -> void:
 	position.x = lerpf(position.x, 92.0 + throttle * (50.0 + sp * 6.0), (2.5 + sp * 0.4) * delta)
 
 	var gy: float = lun.ground_y(position.x)
-	var jump := Input.is_action_just_pressed("jump") or Input.is_action_just_pressed("move_up")
+	var jump := Input.is_action_just_pressed(act("jump")) or Input.is_action_just_pressed(act("move_up"))
 	if on_ground:
 		if jump:
 			vy = -215.0
@@ -438,7 +468,7 @@ func _buggy(delta: float) -> void:
 		if shield_regen >= float(_m("regen_time", 9.0)):
 			shield_regen = 0.0
 			shield += 1
-	if Input.is_action_pressed("fire") or autofire or _touch_autofire():
+	if Input.is_action_pressed(act("fire")) or autofire or _touch_autofire():
 		if fire_cd <= 0.0:
 			_buggy_fire()
 		if levels["MISSILE"] > 0 and missile_cd <= 0.0:
@@ -554,12 +584,46 @@ func hit() -> void:
 	_die()
 
 
+# ===================================================================== hiperespacio
+func start_warp() -> void:
+	warping = true
+	warp_t = 0.0
+	invuln = 99.0
+	modulate.a = 1.0
+
+
+func end_warp() -> void:
+	warping = false
+	invuln = 0.0
+	sprite.scale = Vector2.ONE
+	sprite.position = Vector2.ZERO
+
+
+func _warp(delta: float) -> void:
+	warp_t += delta
+	if warp_t < 0.75:
+		# carga: retrocede un poco y vibra
+		position -= fwd * 22.0 * delta
+		sprite.position = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)).round()
+	else:
+		# salto: acelera muchísimo y se estira hacia adelante
+		var k := warp_t - 0.75
+		position += fwd * (160.0 + k * 1600.0) * delta
+		sprite.position = Vector2.ZERO
+		var stretch := 1.0 + minf(k * 12.0, 6.0)
+		var thin := 1.0 / sqrt(stretch)
+		sprite.scale = Vector2(stretch, thin) if is_side() else Vector2(thin, stretch)
+	for i in option_nodes.size():
+		var o := option_nodes[i]
+		o.position = o.position.lerp(position - fwd * 14.0 * (i + 1), 0.35)
+
+
 func _die() -> void:
 	alive = false
 	visible = false
 	for o in option_nodes:
 		o.visible = false
-	game.on_player_killed()
+	game.on_player_killed(self)
 
 
 func respawn(pos: Vector2) -> void:
@@ -578,6 +642,9 @@ func _draw() -> void:
 		return
 	if buggy:
 		_draw_buggy()
+		return
+	if warping:
+		_draw_warp()
 		return
 	# llama del motor: parpadea con largo aleatorio cada frame
 	var back := -fwd
@@ -620,3 +687,18 @@ func _draw_buggy() -> void:
 		draw_circle(Vector2(-3, -11), 2.0, Color("ffcd75"))
 	if shield > 0:
 		draw_arc(Vector2.ZERO, 13.0, 0.0, TAU, 20, Color(0.45, 0.94, 0.97, 0.45 + 0.2 * sin(t * 20.0)), 1.0)
+
+
+## Estela del salto: brillo de carga y luego líneas de luz detrás de la nave.
+func _draw_warp() -> void:
+	if warp_t < 0.75:
+		var r := 4.0 + warp_t * 12.0
+		draw_circle(-fwd * 6.0, r, Color(0.45, 0.94, 0.97, 0.25 + warp_t * 0.4))
+		draw_circle(-fwd * 6.0, r * 0.5, Color(1, 1, 1, 0.6))
+	else:
+		var k := warp_t - 0.75
+		var length := 20.0 + k * 260.0
+		draw_line(-fwd * 4.0, -fwd * length, Color(0.45, 0.94, 0.97, 0.7), 5.0)
+		draw_line(-fwd * 4.0, -fwd * length * 0.8, Color(1, 1, 1, 0.9), 2.0)
+		for s2 in [-1.0, 1.0]:
+			draw_line(side * s2 * 4.0, side * s2 * 4.0 - fwd * length * 0.6, Color(0.25, 0.65, 0.95, 0.5), 1.0)
