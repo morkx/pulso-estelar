@@ -35,7 +35,9 @@ func _process(delta: float) -> void:
 		return
 	t += delta
 	var p = game.player
-	if kind == "capsule":
+	if kind == "capsule" and game.is_lunar():
+		_lunar_capsule(delta)
+	elif kind == "capsule":
 		var drift: Vector2 = -game.fwd * game.scroll_speed * 0.6
 		var pp: Vector2 = p.position
 		if p.alive and position.distance_to(pp) < float(game.magnet_radius):
@@ -70,8 +72,33 @@ func _process(delta: float) -> void:
 		sprite.rotation += delta * 9.0
 		if t > 5.0:
 			kill()
-	position += vel * delta
+	if not (kind == "capsule" and game.is_lunar()):
+		position += vel * delta
 	queue_redraw()
+
+
+## Etapa lunar: la cápsula cae con gravedad, rebota en el suelo y viaja con el terreno,
+## así el vehículo la junta pasando por encima (o saltando si viene alta). El imán sigue andando.
+func _lunar_capsule(delta: float) -> void:
+	var p = game.player
+	var pp: Vector2 = p.position
+	if p.alive and position.distance_to(pp) < float(game.magnet_radius):
+		vel = vel.lerp((pp - position).normalized() * 190.0, 6.0 * delta)
+		position += vel * delta
+	else:
+		var gy: float = game.lunar.ground_y(position.x)
+		vel.y += 260.0 * delta
+		vel.x = lerpf(vel.x, 0.0, 2.0 * delta)
+		position.x += (vel.x - float(game.scroll_speed)) * delta
+		position.y += vel.y * delta
+		if gy < 1.0e8 and position.y >= gy - 6.0:
+			position.y = gy - 6.0
+			vel.y = -vel.y * 0.35 if absf(vel.y) > 40.0 else 0.0   # rebote
+	var s := 1.0 + 0.12 * sin(t * 10.0)
+	sprite.scale = Vector2(s, s)
+	queue_redraw()
+	if t > 1.0 and not game.on_screen(position, 20.0):
+		kill()
 
 
 func _draw() -> void:

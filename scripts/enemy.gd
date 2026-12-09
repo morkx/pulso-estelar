@@ -75,6 +75,7 @@ var up_vec := Vector2.UP      # hacia dónde "mira" la base (fuera de la pared)
 var barrel_kick := 0.0
 var side_view := false
 var patrol_dir := 1.0
+var lunar_bomb_cd := 2.0
 
 
 func setup(p_game, p_kind: String, p_pattern: String, pos: Vector2, level_fwd: Vector2, p_params := {}) -> void:
@@ -496,6 +497,16 @@ func _boss(delta: float) -> void:
 
 	var lat := 0.5 + sin(t * 0.6) * 0.28
 	var target: Vector2 = game.lane_point(lat, 62.0 + sin(t * 1.3) * 8.0)
+	if game.is_lunar():
+		# nave nodriza: sobrevuela al vehículo (así se le puede pegar desde abajo) y bombardea
+		var px: float = float(game.player.position.x)
+		target = Vector2(clampf(px + 30.0 + sin(t * 0.55) * 80.0, 50.0, 280.0), 52.0 + sin(t * 0.9) * 10.0)
+		lunar_bomb_cd -= delta
+		if lunar_bomb_cd <= 0.0:
+			lunar_bomb_cd = 2.4 if phase < 3 else 1.6
+			for k in 2:
+				_bullet(position + Vector2(-12.0 + k * 24.0, 16.0), Vector2(randf_range(-20.0, 20.0), 80.0),
+					{"bomb": true, "bscale": 1.5})
 	position = position.lerp(target, 1.5 * delta)
 
 	var pp: Vector2 = game.player.position

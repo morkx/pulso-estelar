@@ -199,7 +199,11 @@ func _smoke_run() -> void:
 		await get_tree().create_timer(6.0).timeout
 		if boss == null:
 			_start_boss()
-		await get_tree().create_timer(5.0).timeout
+		await get_tree().create_timer(9.0).timeout
+		if boss != null and is_instance_valid(boss):
+			print("SMOKE:   jefe con %d%% de vida tras 9 s de fuego automático" % int(100.0 * boss.hp / boss.max_hp))
+		else:
+			print("SMOKE:   jefe destruido")
 	print("SMOKE OK")
 	get_tree().quit()
 

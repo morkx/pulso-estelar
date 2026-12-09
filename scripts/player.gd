@@ -365,7 +365,7 @@ func set_buggy(on: bool) -> void:
 		sprite.rotation = 0.0
 		sprite.scale = Vector2.ONE
 		for o in option_nodes:
-			o.visible = false
+			_style_option(o)
 	else:
 		_apply_view()
 		for o in option_nodes:
@@ -378,8 +378,10 @@ func _buggy(delta: float) -> void:
 	# acelerar / frenar: cambia la velocidad del scroll y la posición en pantalla
 	var ix := Input.get_axis("move_left", "move_right")
 	throttle = move_toward(throttle, ix, 2.5 * delta)
-	game.scroll_speed = 55.0 + throttle * 35.0 + levels["SPEED"] * 5.0
-	position.x = lerpf(position.x, 92.0 + throttle * 50.0, 2.5 * delta)
+	# SPEED: más velocidad máxima y mejor respuesta
+	var sp: int = levels["SPEED"] + int(_m("speed", 0))
+	game.scroll_speed = 55.0 + throttle * (35.0 + sp * 7.0)
+	position.x = lerpf(position.x, 92.0 + throttle * (50.0 + sp * 6.0), (2.5 + sp * 0.4) * delta)
 
 	var gy: float = lun.ground_y(position.x)
 	var jump := Input.is_action_just_pressed("jump") or Input.is_action_just_pressed("move_up")
@@ -413,36 +415,97 @@ func _buggy(delta: float) -> void:
 			return
 
 	fire_cd -= delta
+	missile_cd -= delta
 	muzzle -= delta
 	invuln -= delta
+	_buggy_options(delta)
 	if shield < shield_max() and float(_m("regen_time", 0.0)) > 0.0:
 		shield_regen += delta
 		if shield_regen >= float(_m("regen_time", 9.0)):
 			shield_regen = 0.0
 			shield += 1
-	if (Input.is_action_pressed("fire") or autofire) and fire_cd <= 0.0:
-		_buggy_fire()
+	if Input.is_action_pressed("fire") or autofire:
+		if fire_cd <= 0.0:
+			_buggy_fire()
+		if levels["MISSILE"] > 0 and missile_cd <= 0.0:
+			_buggy_missiles()
 	modulate.a = 0.3 if (invuln > 0.0 and int(t * 20.0) % 2 == 0) else 1.0
 
 
-## Dispara a la vez hacia adelante (alcance corto) y hacia arriba.
+## Dispara a la vez hacia adelante (alcance corto) y hacia arriba. Cada arma cambia ambos tiros:
+##   normal : bala adelante + bala arriba
+##   RIPPLE : abanico de anillos hacia arriba (3/5/7 vías según nivel; nivel 4 perfora)
+##   LASER  : haz frontal (más grueso y largo con el nivel) + haz hacia arriba desde nivel 3
+## Los options escoltan al vehículo volando y disparan también.
 func _buggy_fire() -> void:
 	var rate: float = float(_m("rate", 1.0))
 	var dmg: float = float(_m("dmg", 1.0))
+	var pierce: bool = _m("pierce", false)
 	fire_cd = 0.16 * rate
 	var reach := 2.0 if game.boss != null else 0.5      # contra el jefe, alcance largo
 	var gun := position + Vector2(12, -1).rotated(sprite.rotation)
-	if weapon == "laser":
-		game.spawn_player_bullet("laser", gun + Vector2(10, 0), Vector2(520, 0), {"dmg": dmg, "life": reach * 0.6})
-	else:
-		game.spawn_player_bullet("shot", gun, Vector2(340, 0), {"dmg": dmg, "life": reach})
 	var up := position + Vector2(-3, -10)
-	game.spawn_player_bullet("shot", up, Vector2(0, -320), {"dmg": dmg})
-	if weapon == "ripple" or levels["RIPPLE"] >= 2:
-		for a in [-0.28, 0.28]:
-			game.spawn_player_bullet("shot", up, Vector2(0, -300).rotated(a), {"dmg": dmg})
+	match weapon:
+		"laser":
+			var lv: int = levels["LASER"]
+			var mods := {"dmg": [0.6, 0.6, 0.9, 0.9, 1.2][lv] * dmg, "thick": [1.0, 1.0, 1.7, 1.7, 2.3][lv],
+				"len_mul": 1.4 if lv >= 4 else 1.0, "life": reach * 0.7}
+			game.spawn_player_bullet("laser", gun + Vector2(10, 0), Vector2(520, 0), mods)
+			if lv >= 3:
+				var umods := mods.duplicate()
+				umods.erase("life")
+				game.spawn_player_bullet("laser", up + Vector2(0, -10), Vector2(0, -520), umods)
+			else:
+				game.spawn_player_bullet("shot", up, Vector2(0, -320), {"dmg": dmg, "pierce": pierce})
+			Sfx.play("laser", -15.0, 1.0, 0.05)
+		"ripple":
+			var lv2: int = levels["RIPPLE"]
+			fire_cd = (0.2 if lv2 < 3 else 0.15) * rate
+			game.spawn_player_bullet("shot", gun, Vector2(340, 0), {"dmg": dmg, "life": reach, "pierce": pierce})
+			var angles := [-0.25, 0.0, 0.25]
+			if lv2 >= 2:
+				angles = [-0.4, -0.2, 0.0, 0.2, 0.4]
+			if lv2 >= 4:
+				angles = [-0.5, -0.33, -0.16, 0.0, 0.16, 0.33, 0.5]
+			var rmods := {"dmg": dmg, "grow": 1.0 if lv2 < 3 else 1.4, "pierce": lv2 >= 4 or pierce}
+			for a in angles:
+				game.spawn_player_bullet("ripple", up, Vector2(0, -300).rotated(a), rmods)
+			Sfx.play("ripple", -12.0, 1.0, 0.08)
+		_:
+			game.spawn_player_bullet("shot", gun, Vector2(340, 0), {"dmg": dmg, "life": reach, "pierce": pierce})
+			game.spawn_player_bullet("shot", up, Vector2(0, -320), {"dmg": dmg, "pierce": pierce})
+			if _m("quad", false):
+				for a2 in [-0.22, 0.22]:
+					game.spawn_player_bullet("shot", up, Vector2(0, -300).rotated(a2), {"dmg": dmg})
+			Sfx.play("shoot", -13.0, 0.9, 0.1)
+	# los options escoltan y disparan hacia arriba y adelante
+	for o in option_nodes:
+		game.spawn_player_bullet("shot", o.position + Vector2(0, -5), Vector2(0, -320), {"dmg": dmg * 0.8})
+		game.spawn_player_bullet("shot", o.position + Vector2(6, 0), Vector2(340, 0), {"dmg": dmg * 0.8, "life": reach})
 	muzzle = 0.04
-	Sfx.play("shoot", -13.0, 0.9, 0.1)
+
+
+## MISSILE en el vehículo: misiles teledirigidos que salen hacia arriba.
+func _buggy_missiles() -> void:
+	var lv: int = levels["MISSILE"]
+	missile_cd = (0.7 if lv < 2 else 0.5) * float(_m("missile_rate", 1.0))
+	var mods := {"splash": 24.0 if lv >= 4 else 0.0}
+	game.spawn_player_bullet("missile", position + Vector2(-6, -8), Vector2(-40, -120), mods)
+	game.spawn_player_bullet("missile", position + Vector2(6, -8), Vector2(60, -110), mods)
+	if lv >= 3:
+		game.spawn_player_bullet("missile", position + Vector2(0, -10), Vector2(10, -150), mods)
+		game.spawn_player_bullet("missile", position + Vector2(10, -6), Vector2(120, -40), mods)
+	Sfx.play("missile", -14.0, 1.0, 0.1)
+
+
+## Los options rescatados vuelan escoltando al vehículo, en escalera hacia atrás y arriba.
+func _buggy_options(_delta: float) -> void:
+	for i in option_nodes.size():
+		var o := option_nodes[i]
+		o.visible = true
+		var target := position + Vector2(-16.0 - i * 14.0, -22.0 - i * 10.0 + sin(t * 3.0 + i) * 3.0)
+		o.position = o.position.lerp(target, 0.25)
+		o.rotation = 0.0
 
 
 func _fall_in_pit() -> void:
