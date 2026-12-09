@@ -1,6 +1,6 @@
 # PULSO ESTELAR
 
-**Jugar en el navegador:** https://morkx.github.io/pulso-estelar/ (se publica solo con cada push a `main`)
+**Jugar en el navegador:** https://morkx.github.io/pulso-estelar/ 
 
 Matamarcianos (shmup) pixel art con **5 sectores procedurales** (incluida una etapa lunar en vehículo) que alternan scroll **horizontal** (estilo *Life Force*) y **vertical** (estilo *Alpha Mission* / *Terra Force*), barra de power-ups a lo Gradius y todo el énfasis puesto en que **matar se sienta bien**.
 
