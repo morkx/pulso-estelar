@@ -587,7 +587,7 @@ func _draw_about() -> void:
 			var y := 54.0
 			for para in [
 				"Matamarcianos libre y gratuito, homenaje a Life Force, Alpha Mission y Terra Force y a las series de ciencia ficción. Naves, niveles, sonidos y música se generan por código.",
-				"Idea, diseño y criterio: Sebastián Valenzuela. Código escrito con asistencia de IA (Claude, de Anthropic). Hecho con Godot, software libre.",
+				"Idea, diseño y criterio: Sebastián Valenzuela. Código escrito con asistencia de IA (Claude, de Anthropic). Hecho con Godot. Software libre bajo licencia GPL-3.0 o posterior.",
 			]:
 				for line in _wrap(para, 296.0, 8):
 					_txt(Vector2(12, y), line, 8, Color("c2c3c7"))

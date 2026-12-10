@@ -104,6 +104,14 @@ Add a translation for any new on-screen text in `scripts/lang.gd`. There are thr
 - **itch.io (optional):** if the repository secret `BUTLER_API_KEY` and the variable `ITCH_GAME`
   (e.g. `user/pulso-estelar`) are set, it is also pushed to itch.io with butler on the `html5` channel.
 
+## License
+
+Copyright © 2026 Sebastián Valenzuela.
+
+Pulso Estelar is free software: you can use, study, modify and redistribute it under the terms of the
+[GNU General Public License, version 3](LICENSE) or (at your option) any later version. Modified versions you
+distribute must keep the same license and publish their source code. The Godot engine is distributed under the MIT license.
+
 ## Credits and support
 
 Idea, design and direction: **Sebastián Valenzuela**. Code written with AI assistance (Claude, by Anthropic).

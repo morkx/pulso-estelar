@@ -105,6 +105,15 @@ Cada texto nuevo en pantalla se traduce en `scripts/lang.gd`. Hay tres tipos:
 - **itch.io (opcional):** si están configurados el secreto `BUTLER_API_KEY` y la variable `ITCH_GAME`
   (por ejemplo `usuario/pulso-estelar`), también la sube a itch.io con butler en el canal `html5`.
 
+## Licencia
+
+Copyright © 2026 Sebastián Valenzuela.
+
+Pulso Estelar es software libre: podés usarlo, estudiarlo, modificarlo y redistribuirlo bajo los términos de la
+[Licencia Pública General de GNU, versión 3](LICENSE) o (a tu elección) cualquier versión posterior. Las versiones
+modificadas que distribuyas deben mantener la misma licencia y publicar su código fuente. El motor Godot se distribuye
+bajo la licencia MIT.
+
 ## Créditos y apoyo
 
 Idea, diseño y criterio: **Sebastián Valenzuela**. Código escrito con asistencia de IA (Claude, de Anthropic).
