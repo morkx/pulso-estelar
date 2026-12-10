@@ -1478,6 +1478,7 @@ func _station_destroyed(b) -> void:
 	var hazard_cd := 1.0
 	var turret_cd := 2.5
 	var fx_cd := 0.0
+	var quake_cd := 0.6
 	while escape_left > 0.0:
 		await get_tree().process_frame
 		if tok != level_token or state != "escape":
@@ -1500,7 +1501,12 @@ func _station_destroyed(b) -> void:
 			spawn_explosion(with_lat(p, wall_lat), randf_range(0.8, 2.0))
 			if randf() < 0.3:
 				Sfx.play("explode_small", -10.0, randf_range(0.6, 1.0))
-			Juice.shake(0.1 + 0.15 * k)
+		# temblores espaciados (antes era uno cada 0,1 s y la pantalla nunca se quedaba quieta)
+		quake_cd -= dt
+		if quake_cd <= 0.0:
+			quake_cd = randf_range(1.2, 2.2) * lerpf(1.0, 0.7, k)
+			Juice.shake(0.12 + 0.12 * k)
+			Sfx.play("explode_med", -8.0, randf_range(0.5, 0.7), 0.0)
 		# peligros: cada vez más seguidos
 		hazard_cd -= dt
 		if hazard_cd <= 0.0:

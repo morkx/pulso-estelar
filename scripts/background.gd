@@ -16,6 +16,11 @@ var fwd := Vector2.UP
 var style := "space"
 var speed := 40.0
 var scroll := 0.0
+# Al dibujar se usa el scroll redondeado a píxeles enteros: todo el decorado se mueve como un bloque
+# rígido (0 o 1 px por cuadro) en vez de redondear cada rectángulo por separado, que hace "temblar"
+# juntas, costillas y bordes. Las colisiones siguen usando el scroll exacto (diferencia < 1 px).
+var _draw_sc := 0.0
+var _drawing := false
 var t := 0.0
 var has_walls := false
 var wall_base := 8.0
@@ -137,7 +142,8 @@ func _lat_total() -> float:
 
 ## coordenada "de mundo" sobre el eje de scroll para una coordenada de pantalla
 func _wu(u_screen: float) -> float:
-	return u_screen + scroll if _horizontal() else u_screen - scroll
+	var sc := _draw_sc if _drawing else scroll
+	return u_screen + sc if _horizontal() else u_screen - sc
 
 
 func _thick(wu: float, edge: int) -> float:
@@ -228,6 +234,13 @@ func _process(delta: float) -> void:
 
 # ------------------------------------------------------------- dibujo
 func _draw() -> void:
+	_draw_sc = floorf(scroll)
+	_drawing = true
+	_draw_layers()
+	_drawing = false
+
+
+func _draw_layers() -> void:
 	match style:
 		"space":
 			_draw_nebula()
@@ -282,7 +295,7 @@ func _draw_nebula() -> void:
 func _draw_asteroids() -> void:
 	var h := _horizontal()
 	for a in asteroids:
-		var su: float = a[0] - scroll   # coordenada de pantalla sobre el eje de avance
+		var su: float = a[0] - _draw_sc   # coordenada de pantalla sobre el eje de avance
 		if not h:
 			su = PLAY_H - su
 		var r: float = a[2]
@@ -311,12 +324,14 @@ func _draw_walls() -> void:
 	var glow := wall_light
 	if style == "magma":
 		glow = wall_light.lerp(Color("ffcd75"), 0.5 + 0.5 * sin(t * 6.0))
-	var u := 0.0
+	# columnas ancladas al mundo (no a la pantalla): cada columna es siempre el mismo trozo de pared,
+	# así el contorno se desplaza entero en vez de deformarse en cada cuadro
+	var u := -fposmod(_wu(0.0), step)
 	while u < length + step:
 		var wu := _wu(u)
-		var th1 := _thick(wu, 0)
-		var th2 := _thick(wu, 1)
-		var spot := posmod(int(floor(wu / step)), 6) == 0
+		var th1 := roundf(_thick(wu, 0))
+		var th2 := roundf(_thick(wu, 1))
+		var spot := posmod(roundi(wu / step), 6) == 0
 		if h:
 			draw_rect(Rect2(u, 0, step, th1), wall_color)
 			draw_rect(Rect2(u, th1 - 2.0, step, 2.0), glow)
@@ -345,7 +360,7 @@ func _draw_fortress() -> void:
 	var i0 := int(floor(minf(w0, w1) / CELL)) - 1
 	var i1 := int(floor(maxf(w0, w1) / CELL)) + 1
 	for i in range(i0, i1 + 1):
-		var su := i * CELL - scroll if h else i * CELL + scroll   # pantalla
+		var su := i * CELL - _draw_sc if h else i * CELL + _draw_sc   # pantalla
 		for j in lat_cells:
 			var v := noise2.get_noise_2d(i, j)
 			var pos := Vector2(su, j * CELL) if h else Vector2(j * CELL, su)
@@ -372,13 +387,13 @@ func _draw_lava() -> void:
 	var c8 := 8.0
 	var na := int(ceil(_along_total() / c8)) + 1
 	var nl := int(ceil(_lat_total() / c8))
-	var off := fposmod(scroll, c8)
+	var off := fposmod(_draw_sc, c8)
 	var cols := [Color("5d275d"), Color("b13e53"), Color("ef7d57"), Color("ffcd75")]
 	for a in na:
 		var su := a * c8 - off if h else a * c8 + off - c8
 		var wu := _wu(su)
 		for l in nl:
-			var v := noise2.get_noise_2d(wu * 0.9, l * c8 + t * 12.0)
+			var v := noise2.get_noise_2d(wu * 0.9, l * c8 + t * 4.0)     # flujo lento: que corra, no que parpadee
 			if v < 0.05:
 				continue
 			var k := clampi(int((v - 0.05) * 9.0), 0, 3)
@@ -392,7 +407,7 @@ func _draw_lava() -> void:
 func _draw_station_interior() -> void:
 	var far := wall_color.darkened(0.7)
 	var line := wall_color.darkened(0.45)
-	var off := fposmod(scroll * 0.3, 24.0)
+	var off := floorf(fposmod(_draw_sc * 0.3, 24.0))
 	var x := -off
 	while x < SW:
 		draw_rect(Rect2(x, 0, 1, PLAY_H), line)
@@ -402,11 +417,11 @@ func _draw_station_interior() -> void:
 		draw_rect(Rect2(0, y, SW, 1), far.lightened(0.05))
 		y += 24.0
 	# luces lejanas que parpadean
-	var off2 := fposmod(scroll * 0.3, 96.0)
+	var off2 := floorf(fposmod(_draw_sc * 0.3, 96.0))
 	for k in 5:
 		var lx := k * 96.0 - off2 + 30.0
 		for j in 4:
-			if (k * 7 + j * 3 + int(scroll * 0.3 / 96.0)) % 5 == 0 and fmod(t * 1.5 + k + j, 1.0) < 0.7:
+			if (k * 7 + j * 3 + int(_draw_sc * 0.3 / 96.0)) % 5 == 0 and fmod(t * 1.5 + k + j, 1.0) < 0.7:
 				draw_rect(Rect2(lx, 20.0 + j * 52.0, 3, 2), wall_light.darkened(0.5))
 
 
@@ -414,17 +429,18 @@ func _draw_station_interior() -> void:
 func _draw_station_walls() -> void:
 	var lat := _lat_total()
 	var step := 4.0
-	var u := 0.0
+	var u := -fposmod(_wu(0.0), step)       # columnas ancladas al mundo (ver _draw_walls)
 	while u < SW + step:
 		var wu := _wu(u)
-		var th1 := _thick(wu, 0)
-		var th2 := _thick(wu, 1)
+		var th1 := roundf(_thick(wu, 0))
+		var th2 := roundf(_thick(wu, 1))
 		_station_column(u, 0.0, th1, wu, true)
 		_station_column(u, lat - th2, th2, wu, false)
 		# isla de la bifurcación: dos mitades, cada una con su borde hacia su pasaje
 		var isl := island(wu, th1, lat - th2)
 		if isl.y > isl.x:
-			var mid := (isl.x + isl.y) * 0.5
+			isl = Vector2(roundf(isl.x), roundf(isl.y))
+			var mid := roundf((isl.x + isl.y) * 0.5)
 			_station_column(u, isl.x, mid - isl.x, wu, false)
 			_station_column(u, mid, isl.y - mid, wu, true)
 		u += step
@@ -434,7 +450,7 @@ func _station_column(x: float, y0: float, h: float, wu: float, top: bool) -> voi
 	var step := 4.0
 	var edge_y := y0 + h - 2.0 if top else y0       # borde que da al túnel
 	draw_rect(Rect2(x, y0, step, h), wall_color)
-	var iw := int(floor(wu / step))
+	var iw := roundi(wu / step)          # índice de columna en el mundo (estable entre cuadros)
 	match station_style:
 		"panels":
 			# paneles con juntas y ventanas iluminadas
