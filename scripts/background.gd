@@ -38,6 +38,7 @@ var station_style := "panels"
 var chamber := false        # cámara del reactor: el túnel se abre
 var chamber_k := 0.0
 var deco := Color("f4f4f4")
+var collapse := 0.0          # estación: la huida derrumba el túnel (0..1)
 var forks := true            # estación: el túnel se bifurca (se cierra durante la huida)
 var fork_k := 1.0
 var warp := false           # salto a la velocidad de la luz: las estrellas se vuelven líneas
@@ -145,6 +146,7 @@ func _thick(wu: float, edge: int) -> float:
 		# el túnel serpentea: lo que una pared gana, la otra lo pierde
 		var wind := noise.get_noise_1d(wu * 0.35 + 500.0) * 40.0
 		var th := maxf(10.0, 44.0 + n * 16.0 + (wind if edge == 0 else -wind))
+		th += collapse * (14.0 + 6.0 * noise.get_noise_1d(wu * 1.3 + 77.0 + edge * 31.0))
 		return lerpf(th, 8.0, chamber_k)
 	var th := wall_base + n * wall_amp
 	if style == "organic":

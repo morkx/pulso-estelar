@@ -655,7 +655,7 @@ func shown_lives() -> int:
 ## Cooperativo: si el equipo tiene vidas, los jugadores que estaban fuera vuelven.
 func _revive_out_players() -> void:
 	for p in players():
-		if p.out and team_lives > 0 and state in ["play", "boss", "boss_warning"]:
+		if p.out and team_lives > 0 and state in ["play", "boss", "boss_warning", "escape"]:
 			team_lives -= 1
 			p.out = false
 			p.respawn(_spawn_point(p))
@@ -838,7 +838,7 @@ func is_lunar() -> bool:
 func on_checkpoint(letter: String) -> void:
 	var bonus: int = 1000 * (int(lunar.checkpoint) + 1)
 	add_score(bonus)
-	hud.banner("PUNTO %s  +%d" % [letter, bonus], 1.4)
+	hud.banner("PUNTO DE CONTROL  +%d" % bonus, 1.4)
 	Sfx.play("capsule", -3.0, 0.9, 0.0)
 
 
@@ -1316,6 +1316,9 @@ func on_enemy_killed(e) -> void:
 
 	if e.drops_capsule:
 		spawn_pickup("capsule", pos)
+	elif e.pattern != "boss" and randf() < POWERDOWN_CHANCE + 0.015 * loop:
+		# powerdown al azar: cápsula violeta que quita un nivel de power-up
+		spawn_pickup("powerdown", pos, Vector2.from_angle(randf() * TAU) * 30.0)
 	if e.kind == "transport":
 		# ¡prisionero liberado! (al estilo Terra Force)
 		spawn_pickup("option", e.captive_position(), Vector2.from_angle(randf() * TAU) * 50.0)
@@ -1326,7 +1329,10 @@ func on_enemy_killed(e) -> void:
 
 
 ## Nave enemiga estrellada contra una pared: explota sin dar puntos (pero cuenta para el escuadrón).
-var crash_count := 0           # choques contra paredes (para pruebas)
+var crash_count := 0
+const ESCAPE_TIME := 22.0
+const POWERDOWN_CHANCE := 0.04     # por enemigo destruido (sube un poco en cada vuelta)
+var escape_left := 0.0           # choques contra paredes (para pruebas)
 
 
 func on_enemy_crashed(e) -> void:
@@ -1456,28 +1462,51 @@ func _station_destroyed(b) -> void:
 	await get_tree().create_timer(1.2, false).timeout
 	if tok != level_token:
 		return
-	# ¡a escapar! el túnel se cierra de nuevo y todo va el doble de rápido
+	# ¡a escapar! El túnel se derrumba, todo acelera y llueven escombros. Hay que sobrevivir hasta el final.
 	bg.chamber = false
 	bg.forks = false        # la huida va por un solo túnel
-	hud.banner("¡EL REACTOR COLAPSA!  ¡ESCAPÁ!", 6.5, true)
+	state = "escape"
+	escape_left = ESCAPE_TIME
+	hud.banner("¡EL REACTOR COLAPSA!  ¡ESCAPÁ!", 3.0, true)
 	Sfx.play("alarm", -2.0, 1.0, 0.0)
-	scroll_speed *= 2.2
-	bg.speed = scroll_speed
-	var elapsed := 0.0
-	while elapsed < 6.5:
-		var lat_pick := randf_range(0.0, PLAY_BOTTOM)
-		var p := Vector2(randf_range(0.0, W), lat_pick)
-		var lim: Vector2 = bg.lateral_limits(p)
-		# explosiones en las paredes (y alguna en el túnel)
-		var wall_lat := lim.x - randf_range(0.0, 12.0) if randf() < 0.5 else lim.y + randf_range(0.0, 12.0)
-		spawn_explosion(with_lat(p, wall_lat), randf_range(0.8, 2.0))
-		if randf() < 0.3:
-			Sfx.play("explode_small", -10.0, randf_range(0.6, 1.0))
-		Juice.shake(0.12)
-		await get_tree().create_timer(0.1, false).timeout
-		if tok != level_token:
-			return
-		elapsed += 0.1
+	var base_speed := scroll_speed
+	var hazard_cd := 1.0
+	var turret_cd := 2.5
+	var fx_cd := 0.0
+	while escape_left > 0.0:
+		await get_tree().process_frame
+		if tok != level_token or state != "escape":
+			return            # game over (u otra cosa) durante la huida
+		if get_tree().paused:
+			continue
+		var dt := get_process_delta_time()
+		escape_left -= dt
+		var k := 1.0 - escape_left / ESCAPE_TIME          # 0 -> 1 a lo largo de la huida
+		scroll_speed = base_speed * lerpf(1.6, 2.7, k)
+		bg.speed = scroll_speed
+		bg.collapse = k
+		# explosiones en las paredes (ambiente)
+		fx_cd -= dt
+		if fx_cd <= 0.0:
+			fx_cd = 0.1
+			var p := Vector2(randf_range(0.0, W), randf_range(0.0, PLAY_BOTTOM))
+			var lim: Vector2 = bg.lateral_limits(p)
+			var wall_lat := lim.x - randf_range(0.0, 12.0) if randf() < 0.5 else lim.y + randf_range(0.0, 12.0)
+			spawn_explosion(with_lat(p, wall_lat), randf_range(0.8, 2.0))
+			if randf() < 0.3:
+				Sfx.play("explode_small", -10.0, randf_range(0.6, 1.0))
+			Juice.shake(0.1 + 0.15 * k)
+		# peligros: cada vez más seguidos
+		hazard_cd -= dt
+		if hazard_cd <= 0.0:
+			hazard_cd = lerpf(1.1, 0.4, k)
+			_escape_hazard(k)
+		turret_cd -= dt
+		if turret_cd <= 0.0:
+			turret_cd = lerpf(3.0, 1.6, k)
+			_spawn_wall_unit({"kind": "wallgun", "edge": randi() % 2})
+	bg.collapse = 0.0
+	cancel_bullets(true)
 	# la estación explota detrás
 	Juice.flash(Color(1, 1, 1, 1.0), 1.2)
 	Sfx.play("explode_boss", 0.0, 0.7, 0.0)
@@ -1490,15 +1519,49 @@ func _station_destroyed(b) -> void:
 	add_score(bonus)
 	state = "clear"
 	Music.boss_end()
-	hud.banner("¡ESTACIÓN DESTRUIDA!", 4.0, false, "MISIÓN CUMPLIDA  ·  +%d" % bonus)
+	var station_name: String = str(level.get("name", ""))
+	if station_name.contains("·"):
+		station_name = station_name.split("·")[1].strip_edges()
+	hud.banner("¡FELICITACIONES!", 4.0, false, "¡Destruiste %s!  ·  +%d" % [station_name, bonus])
 	Sfx.play_delayed("stage_clear", 1.0, -2.0, 1.0)
-	await get_tree().create_timer(3.5, false).timeout
+	await get_tree().create_timer(4.2, false).timeout
+	if tok != level_token:
+		return
+	hud.banner("AHORA TODO ES MÁS COMPLICADO", 3.5, true, "NIVEL DE DIFICULTAD %d" % (loop + 2))
+	Sfx.play("alarm", -6.0, 0.8, 0.0)
+	await get_tree().create_timer(3.2, false).timeout
 	if tok != level_token:
 		return
 	await _hyperspace_jump()
 	if tok != level_token:
 		return
 	start_level(level_idx + 1)   # nueva vuelta, más difícil
+
+
+## Peligro de la huida: escombros de frente o chorros de fuego desde una pared.
+func _escape_hazard(k: float) -> void:
+	var u := W * randf_range(0.65, 1.0) if fwd.x != 0.0 else 0.0
+	var probe := lane_point(0.5, 0.0)
+	probe.x = u
+	var lim: Vector2 = bg.lateral_limits(probe)
+	if randf() < 0.55:
+		# escombros: trozos grandes y lentos que vienen desde adelante, en abanico
+		var n := 2 + int(k * 3.0)
+		for i in n:
+			var lat := randf_range(lim.x + 10.0, lim.y - 10.0)
+			var pos := with_lat(lane_point(0.5, -8.0), lat)
+			var v := -fwd * randf_range(90.0, 150.0) * (1.0 + k) + side * randf_range(-25.0, 25.0)
+			spawn_enemy_bullet(pos, v, {"bscale": randf_range(1.6, 2.4), "tint": Color("8b9bb4")})
+	else:
+		# chorro de fuego desde una pared hacia el centro del túnel
+		var edge := randi() % 2
+		var base := with_lat(probe, lim.x if edge == 0 else lim.y)
+		var dir := side if edge == 0 else -side
+		for i in 6 + int(k * 4.0):
+			var v := dir * randf_range(70.0, 120.0) - fwd * scroll_speed * 0.5 + fwd * randf_range(-15.0, 15.0)
+			spawn_enemy_bullet(base + dir * 4.0, v, {"tint": Color("ef7d57"), "bscale": 1.2})
+		spawn_explosion(base, 1.2, "sparks")
+		Sfx.play("explode_small", -8.0, 1.3, 0.1)
 
 
 ## Salto a la velocidad de la luz al terminar el sector: carga, estiramiento, estela y destello.
@@ -1616,6 +1679,17 @@ func _collect(pk, p) -> void:
 			Sfx.play("capsule", -2.0, 1.2, 0.0)
 		spawn_explosion(pk.position, 1.0, "sparks")
 		Juice.shake(0.2)
+		pk.kill()
+		return
+	if pk.kind == "powerdown":
+		if p.nova > 0.0:
+			spawn_popup(pk.position, "INMUNE", Color("ffcd75"))      # la supernova la anula
+		elif p.lose_random_level() == "":
+			spawn_popup(pk.position, "SIN EFECTO", Color("94b0c2"))
+		Sfx.play("player_die", -10.0, 1.8, 0.05)
+		Juice.shake(0.25)
+		Juice.flash(Color(0.6, 0.25, 0.85, 0.35), 0.15)
+		spawn_explosion(pk.position, 0.8, "sparks")
 		pk.kill()
 		return
 	if pk.kind == "capsule":

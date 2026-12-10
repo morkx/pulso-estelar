@@ -124,7 +124,7 @@ Homenaje a las patrullas lunares de los arcades: manejás un **vehículo de seis
 - **Izquierda/derecha** frenan y aceleran. **Arriba** o **C** saltan. **Disparo** tira a la vez hacia adelante (alcance corto) y hacia arriba.
 - Saltá los **cráteres** (caer es morir, salvo que el escudo te rescate) y las **rocas**; las chicas se rompen de un tiro y las grandes aguantan más.
 - Las **naves bombarderas** sueltan bombas que **abren cráteres nuevos** delante tuyo; los **tanques** avanzan por el suelo disparando.
-- Puntos de control **A–E** con bonus, un transporte con prisionero y jefe al final.
+- Puntos de control con bonus, un transporte con prisionero y jefe al final.
 
 ## Pantalla de presentación
 
@@ -280,6 +280,19 @@ Los túneles de la estación son más angostos (~118 px de alto en promedio) y e
 recorrido) una isla de muros los parte en dos pasajes de al menos 28 px. Las torretas pueden ir montadas
 sobre la isla, y un muro de bloques cierra solo uno de los dos caminos. Las bifurcaciones se cierran en la
 cámara del reactor y durante la huida final. Ver `background.gd` (`island`, `lateral_limits`).
+
+### Huida de la estación
+
+Al destruir el reactor hay que escapar durante **22 segundos** (cuenta regresiva en pantalla): el túnel
+se derrumba y se angosta, todo acelera de 1,6× a 2,7×, llueven escombros desde adelante, salen chorros de
+fuego de las paredes y siguen apareciendo torretas. Al salir: **"¡Felicitaciones! ¡Destruiste <estación>!"**
+y luego **"Ahora todo es más complicado"** con el nuevo nivel de dificultad (la siguiente vuelta).
+
+### Powerdowns
+
+Algunos enemigos destruidos (4 %, un poco más en cada vuelta) sueltan una **cápsula violeta con un "−"**:
+si la tocás perdés un nivel de un power-up al azar. No la atrae el imán y es más chica: hay que esquivarla.
+Durante la SUPERNOVA no tiene efecto.
 
 ### Enemigos y paredes
 

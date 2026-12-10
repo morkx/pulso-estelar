@@ -409,6 +409,12 @@ func end_nova() -> void:
 	sprite.scale = Vector2.ONE
 	sprite.self_modulate = Color.WHITE
 	invuln = maxf(invuln, 1.0)
+	lose_random_level()
+
+
+## Quita un nivel de un power-up al azar (fin de la SUPERNOVA o cápsula de powerdown).
+## Devuelve el nombre del power-up que bajó, o "" si no había nada que quitar.
+func lose_random_level() -> String:
 	var cands: Array = []
 	for sl in ["SPEED", "MISSILE", "FORCE"]:
 		if levels[sl] > 0:
@@ -416,7 +422,7 @@ func end_nova() -> void:
 	if weapon == "ripple" or weapon == "laser":
 		cands.append(weapon.to_upper())
 	if cands.is_empty():
-		return
+		return ""
 	var lost: String = cands[randi() % cands.size()]
 	levels[lost] -= 1
 	if (lost == "RIPPLE" or lost == "LASER") and levels[lost] <= 0:
@@ -424,9 +430,10 @@ func end_nova() -> void:
 		weapon = "normal"
 	if lost == "FORCE":
 		shield = mini(shield, shield_max())
-	game.spawn_popup(position + fwd * 12.0, "-1 " + lost, Color("94b0c2"), 8)
+	game.spawn_popup(position + fwd * 12.0, "-1 " + lost, Color("c287f5"), 8)
 	Sfx.play("shield_hit", -4.0, 0.6, 0.0)
 	game.spawn_explosion(position, 1.0, "sparks")
+	return lost
 
 
 func _apply_power(slot: String) -> bool:

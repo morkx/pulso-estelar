@@ -144,6 +144,9 @@ func _draw() -> void:
 
 	if game.is_lunar() and game.lunar.active and game.boss == null:
 		_draw_lunar_progress()
+	if game.state == "escape":
+		var col := Color("ef7d57") if int(t * 6.0) % 2 == 0 else Color("ffcd75")
+		_txt(Vector2(0, 34), "ESCAPE  %.1f" % maxf(0.0, game.escape_left), 16, col, HORIZONTAL_ALIGNMENT_CENTER, SW)
 
 	var b = game.boss
 	if b != null and is_instance_valid(b) and not b.dead and b.active:
@@ -425,19 +428,17 @@ func _draw_title() -> void:
 		_txt(Vector2(0, 237), "ARRIBA/ABAJO  ELEGIR    DISPARO  CONFIRMAR", 8, Color("566c86"), HORIZONTAL_ALIGNMENT_CENTER, SW)
 
 
-## Etapa lunar: recorrido con puntos de control A-E.
+## Etapa lunar: barra de recorrido con las marcas de los puntos de control.
 func _draw_lunar_progress() -> void:
 	var bar := Rect2(70, 15, 180, 3)
 	draw_rect(bar.grow(1), OUTLINE)
 	draw_rect(bar, Color("29366f"))
 	var pr: float = game.lunar.progress()
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * pr, bar.size.y)), Color("73eff7"))
-	var letters := ["A", "B", "C", "D", "E"]
-	for i in letters.size():
-		var x := bar.position.x + bar.size.x * (float(i) / letters.size())
+	for i in 5:     # marcas de los puntos de control (sin letras)
+		var x := bar.position.x + bar.size.x * (float(i) / 5.0)
 		var reached: bool = i <= int(game.lunar.checkpoint)
 		draw_rect(Rect2(x - 1, 13, 2, 7), Color("ffcd75") if reached else Color("566c86"))
-		_txt(Vector2(x - 2, 29), letters[i], 8, Color("ffcd75") if reached else Color("566c86"))
 	var mx := bar.position.x + bar.size.x * pr
 	draw_rect(Rect2(mx - 2, 11, 4, 3), Color("f4f4f4"))
 
