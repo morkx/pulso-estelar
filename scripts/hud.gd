@@ -70,11 +70,13 @@ func _process(delta: float) -> void:
 
 
 func _txt(pos: Vector2, s: String, size: int, col: Color, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:
+	s = Lang.t(s)     # todo el texto en pantalla pasa por acá: se traduce al dibujar
 	draw_string_outline(font, pos, s, align, width, size, 4, OUTLINE)
 	draw_string(font, pos, s, align, width, size, col)
 
 
 func _wrap(s: String, width: float, size: int) -> Array:
+	s = Lang.t(s)     # se traduce antes de cortar en líneas
 	var lines := []
 	var cur := ""
 	for word in s.split(" "):
@@ -546,15 +548,19 @@ func _menu(items: Array, sel_i: int, y0: float, step: float) -> void:
 func _draw_options() -> void:
 	draw_rect(Rect2(0, 0, SW, 240), Color(0.06, 0.07, 0.12, 0.92))
 	_txt(Vector2(0, 34), "OPCIONES", 16, Color("ffcd75"), HORIZONTAL_ALIGNMENT_CENTER, SW)
-	var rows := [["MÚSICA", "music_vol"], ["EFECTOS DE SONIDO", "sfx_vol"], ["PANTALLA COMPLETA", ""], ["VOLVER", ""]]
+	var rows := [["MÚSICA", "music_vol"], ["EFECTOS DE SONIDO", "sfx_vol"], ["PANTALLA COMPLETA", ""], ["IDIOMA", "lang"], ["VOLVER", ""]]
 	for i in rows.size():
-		var y := 78.0 + i * 24.0 + (10.0 if i == 3 else 0.0)
+		var y := 72.0 + i * 22.0 + (8.0 if i == 4 else 0.0)
 		var sel: bool = i == game.opt_sel
 		var col := Color("ffcd75") if sel else Color("94b0c2")
 		if sel and int(t * 4.0) % 2 == 0:
 			col = Color("f4f4f4")
-		if i == 3:
+		if i == 4:
 			_txt(Vector2(0, y), "> VOLVER <" if sel else "VOLVER", 8, col, HORIZONTAL_ALIGNMENT_CENTER, SW)
+			continue
+		if i == 3:
+			_txt(Vector2(40, y), ("> " if sel else "  ") + "IDIOMA", 8, col)
+			_txt(Vector2(176, y), "< ENGLISH >" if Lang.is_en() else "< ESPAÑOL >", 8, col)
 			continue
 		_txt(Vector2(40, y), ("> " if sel else "  ") + str(rows[i][0]), 8, col)
 		if rows[i][1] != "":

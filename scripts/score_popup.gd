@@ -9,7 +9,7 @@ var label: Label
 func setup(pos: Vector2, text: String, color: Color, font_size := 8) -> void:
 	position = pos
 	label = Label.new()
-	label.text = text
+	label.text = Lang.t(text)
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", color)
 	label.add_theme_color_override("font_outline_color", Color("1a1c2c"))

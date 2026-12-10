@@ -128,6 +128,7 @@ func _ready() -> void:
 	save_d = SaveData.load_data()
 	smoke = OS.get_cmdline_user_args().has("--smoke")
 	_apply_volumes()
+	Lang.init_from(str(save_d.get("lang", "")))
 
 	bg = Background.new()
 	bg.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -404,7 +405,7 @@ func _back_to_title() -> void:
 
 
 func _update_options() -> void:
-	var rows := 4
+	var rows := 5
 	if Input.is_action_just_pressed("move_up") or Input.is_action_just_pressed("move_down"):
 		opt_sel = (opt_sel + (rows - 1 if Input.is_action_just_pressed("move_up") else 1)) % rows
 		Sfx.play("select", -6.0, 1.0, 0.0)
@@ -424,7 +425,11 @@ func _update_options() -> void:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 		else:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
-	if (opt_sel == 3 and confirm) or Input.is_action_just_pressed("power"):
+	if opt_sel == 3 and (confirm or dir != 0):
+		Lang.set_lang("es" if Lang.is_en() else "en")
+		save_d["lang"] = Lang.lang
+		Sfx.play("select", -4.0, 1.2, 0.0)
+	if (opt_sel == 4 and confirm) or Input.is_action_just_pressed("power"):
 		SaveData.save(save_d)
 		_back_to_title()
 

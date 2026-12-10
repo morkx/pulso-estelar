@@ -16,6 +16,7 @@ GameInput="*res://scripts/game_input.gd"
 Juice="*res://scripts/juice.gd"
 Sfx="*res://scripts/sfx.gd"
 Music="*res://scripts/music.gd"
+Lang="*res://scripts/lang.gd"
 
 [display]
 

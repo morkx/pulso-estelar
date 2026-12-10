@@ -216,7 +216,7 @@ func _on_draw() -> void:
 			col.a = 0.55
 		canvas.draw_circle(pos, r, col)
 		canvas.draw_arc(pos, r, 0.0, TAU, 24, Color(1, 1, 1, 0.45 if pressed else 0.3), 1.0)
-		var label: String = b["label"]
+		var label: String = Lang.t(b["label"])
 		var fs := 8
 		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		canvas.draw_string_outline(font, pos + Vector2(-w / 2.0, 3), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, Color("1a1c2c"))

@@ -1,5 +1,8 @@
 # Exporta PULSO ESTELAR a HTML5 con Godot y lo publica en GitHub Pages en cada push a main.
 # Requisito (una sola vez): Settings → Pages → Source: "GitHub Actions".
+# También deja el juego web en un .zip descargable (artefacto "pulso-estelar-web", listo para itch.io)
+# y, si están configurados el secreto BUTLER_API_KEY y la variable ITCH_GAME (ej. "usuario/pulso-estelar"),
+# lo sube a itch.io con butler en el canal "html5".
 name: Publicar versión web
 
 on:
@@ -40,10 +43,12 @@ jobs:
           godot --headless --verbose --export-release "Web" build/web/index.html
           ls -la build/web
           test -f build/web/index.html
+          # las partituras .mid no son recursos de Godot: se incluyen por el filtro del preset
+          echo "partituras MIDI dentro del paquete: $(grep -c MThd build/web/index.pck || true)"
 
-      - name: Prueba automática (recorre los 5 sectores sin pantalla)
+      - name: Prueba automática (recorre todos los sectores sin pantalla)
         run: |
-          timeout 180 godot --headless --path . -- --smoke 2>&1 | tee smoke.log || true
+          timeout 400 godot --headless --path . -- --smoke 2>&1 | tee smoke.log || true
           echo "----- errores encontrados -----"
           grep -nE "SCRIPT ERROR|Parse Error|ERROR:" smoke.log || echo "(ninguno)"
           if grep -qE "SCRIPT ERROR|Parse Error" smoke.log; then exit 1; fi
@@ -52,6 +57,32 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web
+
+      # .zip con index.html en la raíz: se descarga desde la pestaña Actions y se sube tal cual a itch.io
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pulso-estelar-web
+          path: build/web
+
+  itch:
+    needs: exportar
+    runs-on: ubuntu-latest
+    env:
+      BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+      ITCH_GAME: ${{ vars.ITCH_GAME }}
+    steps:
+      - uses: actions/download-artifact@v4
+        if: ${{ env.BUTLER_API_KEY != '' && env.ITCH_GAME != '' }}
+        with:
+          name: pulso-estelar-web
+          path: web
+      - name: Subir a itch.io con butler (opcional)
+        if: ${{ env.BUTLER_API_KEY != '' && env.ITCH_GAME != '' }}
+        run: |
+          curl -sSL -o butler.zip https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
+          unzip -q butler.zip -d butler && chmod +x butler/butler
+          ./butler/butler -V
+          ./butler/butler push web "$ITCH_GAME:html5" --userversion "$(date +%Y.%m.%d)-${GITHUB_SHA::7}"
 
   publicar:
     needs: exportar
