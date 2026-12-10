@@ -146,7 +146,7 @@ func _draw() -> void:
 
 	if game.is_lunar() and game.lunar.active and game.boss == null:
 		_draw_lunar_progress()
-	if game.state == "escape":
+	if game.state == "escape" and game.escape_left > 0.0:
 		var col := Color("ef7d57") if int(t * 6.0) % 2 == 0 else Color("ffcd75")
 		_txt(Vector2(0, 34), "ESCAPE  %.1f" % maxf(0.0, game.escape_left), 16, col, HORIZONTAL_ALIGNMENT_CENTER, SW)
 

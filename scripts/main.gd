@@ -720,6 +720,7 @@ func start_level(i: int) -> void:
 	Music.play_level(str(level.get("faction", "")))
 	bg.forks = true
 	bg.fork_k = 1.0
+	bg.exit_wu = INF
 	bg.setup(level, fwd)
 	RenderingServer.set_default_clear_color(Color(level.get("bg_color", "1a1c2c")))
 	if is_lunar():
@@ -1336,6 +1337,7 @@ func on_enemy_killed(e) -> void:
 ## Nave enemiga estrellada contra una pared: explota sin dar puntos (pero cuenta para el escuadrón).
 var crash_count := 0
 const ESCAPE_TIME := 22.0
+const EXIT_AT := 4.5               # segundos antes del final en que aparece la boca del túnel
 const POWERDOWN_CHANCE := 0.04     # por enemigo destruido (sube un poco en cada vuelta)
 var escape_left := 0.0           # choques contra paredes (para pruebas)
 
@@ -1507,6 +1509,13 @@ func _station_destroyed(b) -> void:
 			quake_cd = randf_range(1.2, 2.2) * lerpf(1.0, 0.7, k)
 			Juice.shake(0.12 + 0.12 * k)
 			Sfx.play("explode_med", -8.0, randf_range(0.5, 0.7), 0.0)
+		# a pocos segundos del final aparece adelante la boca del túnel
+		if escape_left <= EXIT_AT and bg.exit_wu == INF:
+			bg.exit_wu = bg._wu(W + 30.0)
+			hud.banner("¡LA SALIDA!", 1.6)
+			Sfx.play("powerup", -6.0, 0.8, 0.0)
+		if bg.exit_wu < INF:
+			continue                 # cerca de la salida ya no aparecen peligros nuevos
 		# peligros: cada vez más seguidos
 		hazard_cd -= dt
 		if hazard_cd <= 0.0:
@@ -1516,16 +1525,21 @@ func _station_destroyed(b) -> void:
 		if turret_cd <= 0.0:
 			turret_cd = lerpf(3.0, 1.6, k)
 			_spawn_wall_unit({"kind": "wallgun", "edge": randi() % 2})
-	bg.collapse = 0.0
+	# esperar a que la nave salga del túnel (la boca queda detrás)
+	var wait := 0.0
+	while wait < 4.0 and bg.exit_u() > _rear_player_x() - 28.0:
+		await get_tree().process_frame
+		if tok != level_token or state != "escape":
+			return
+		if get_tree().paused:
+			continue
+		wait += get_process_delta_time()
 	cancel_bullets(true)
-	# la estación explota detrás
-	Juice.flash(Color(1, 1, 1, 1.0), 1.2)
-	Sfx.play("explode_boss", 0.0, 0.7, 0.0)
-	Sfx.play_delayed("explode_boss", 0.4, -3.0, 0.55)
-	Juice.shake(1.0)
-	Juice.rumble(1.0, 1.0, 1.0)
-	for i in 14:
-		spawn_explosion(Vector2(randf_range(0.0, W), randf_range(0.0, PLAY_BOTTOM)), randf_range(2.0, 4.0))
+	# ¡la estación estalla detrás de la nave!
+	await _station_blast(Vector2(clampf(bg.exit_u() - 40.0, 0.0, W), PLAY_BOTTOM * 0.5))
+	if tok != level_token:
+		return
+	bg.collapse = 0.0
 	var bonus := 50000 * (loop + 1)
 	add_score(bonus)
 	state = "clear"
@@ -1547,6 +1561,44 @@ func _station_destroyed(b) -> void:
 	if tok != level_token:
 		return
 	start_level(level_idx + 1)   # nueva vuelta, más difícil
+
+
+## La nave del jugador que va más atrás (para saber si ya salieron todos del túnel).
+func _rear_player_x() -> float:
+	var x := INF
+	for p in players():
+		if p.alive:
+			x = minf(x, p.position.x if fwd.x != 0.0 else -p.position.y)
+	return x if x < INF else W * 0.3
+
+
+## Gran explosión final de la estación, en la boca del túnel que la nave acaba de dejar atrás:
+## anillos de explosiones que crecen, destellos, onda expansiva y un temblor fuerte.
+func _station_blast(center: Vector2) -> void:
+	Juice.hitstop(0.12)
+	Juice.flash(Color(1, 1, 1, 1.0), 0.9)
+	Juice.shake(1.0)
+	Juice.rumble(1.0, 1.0, 1.4)
+	Sfx.play("explode_boss", 0.0, 0.6, 0.0)
+	Sfx.play_delayed("explode_boss", 0.35, -1.0, 0.45)
+	Sfx.play_delayed("explode_big", 0.7, -2.0, 0.6)
+	shockwave(center, 220.0)
+	for e in enemies:
+		if is_instance_valid(e) and not e.dead and e.active:
+			e.take_hit(99999.0, e.position)
+	for wave in 7:
+		var r := 14.0 + wave * 34.0
+		var n := 7 + wave * 2
+		for i in n:
+			var a := TAU * i / n + randf_range(-0.2, 0.2)
+			var p := center + Vector2(cos(a) * r, sin(a) * r * 0.85)
+			spawn_explosion(p, randf_range(2.6, 4.2) - wave * 0.2)
+		Juice.shake(0.6)
+		Juice.flash(Color(1.0, 0.62, 0.3, 0.55 - wave * 0.06), 0.18)
+		if wave % 2 == 0:
+			Sfx.play("explode_big", -6.0, randf_range(0.7, 0.9), 0.05)
+		await get_tree().create_timer(0.13, false).timeout
+	await get_tree().create_timer(0.9, false).timeout
 
 
 ## Peligro de la huida: escombros de frente o chorros de fuego desde una pared.

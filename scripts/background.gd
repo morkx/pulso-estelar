@@ -44,6 +44,7 @@ var chamber := false        # cámara del reactor: el túnel se abre
 var chamber_k := 0.0
 var deco := Color("f4f4f4")
 var collapse := 0.0          # estación: la huida derrumba el túnel (0..1)
+var exit_wu := INF           # estación: donde termina el túnel (boca de salida al espacio), en coordenadas de mundo
 var forks := true            # estación: el túnel se bifurca (se cierra durante la huida)
 var fork_k := 1.0
 var warp := false           # salto a la velocidad de la luz: las estrellas se vuelven líneas
@@ -153,7 +154,11 @@ func _thick(wu: float, edge: int) -> float:
 		var wind := noise.get_noise_1d(wu * 0.35 + 500.0) * 40.0
 		var th := maxf(10.0, 44.0 + n * 16.0 + (wind if edge == 0 else -wind))
 		th += collapse * (14.0 + 6.0 * noise.get_noise_1d(wu * 1.3 + 77.0 + edge * 31.0))
-		return lerpf(th, 8.0, chamber_k)
+		th = lerpf(th, 8.0, chamber_k)
+		if wu > exit_wu:
+			# boca del túnel: las paredes se abren en una rampa corta y después hay espacio abierto
+			th *= clampf(1.0 - (wu - exit_wu) / 28.0, 0.0, 1.0)
+		return th
 	var th := wall_base + n * wall_amp
 	if style == "organic":
 		th += sin(t * 3.0 + wu * 0.05) * 1.0   # late
@@ -259,16 +264,25 @@ func _draw_layers() -> void:
 		"lunar":
 			_draw_stars()      # el relieve lunar lo dibuja lunar.gd
 		"station":
-			_draw_station_interior()
+			# después de la boca del túnel se ve el espacio abierto
+			var mx := SW + 1.0
+			if exit_wu < INF:
+				mx = exit_wu - _draw_sc
+			if mx > 0.0:
+				_draw_station_interior(mx)
 			if warp_k > 0.05:
 				_draw_stars()
+			elif mx < SW:
+				_draw_stars(mx)
 			_draw_station_walls()
 
 
-func _draw_stars() -> void:
+func _draw_stars(min_u := -INF) -> void:
 	for s in stars:
 		var layer: int = s[1]
 		var p: Vector2 = s[0]
+		if p.x < min_u:
+			continue
 		var c: Color = star_colors[layer]
 		if warp_k > 0.05:
 			# hiperespacio: líneas de luz
@@ -404,22 +418,25 @@ func _draw_lava() -> void:
 
 # ===================================================================== estación final
 ## Fondo interior: paneles lejanos en paralaje, vigas y luces.
-func _draw_station_interior() -> void:
+func _draw_station_interior(limit := SW) -> void:
 	var far := wall_color.darkened(0.7)
 	var line := wall_color.darkened(0.45)
+	var lim := minf(SW, limit)
 	var off := floorf(fposmod(_draw_sc * 0.3, 24.0))
 	var x := -off
-	while x < SW:
+	while x < lim:
 		draw_rect(Rect2(x, 0, 1, PLAY_H), line)
 		x += 24.0
 	var y := 0.0
 	while y < PLAY_H:
-		draw_rect(Rect2(0, y, SW, 1), far.lightened(0.05))
+		draw_rect(Rect2(0, y, lim, 1), far.lightened(0.05))
 		y += 24.0
 	# luces lejanas que parpadean
 	var off2 := floorf(fposmod(_draw_sc * 0.3, 96.0))
 	for k in 5:
 		var lx := k * 96.0 - off2 + 30.0
+		if lx > lim:
+			continue
 		for j in 4:
 			if (k * 7 + j * 3 + int(_draw_sc * 0.3 / 96.0)) % 5 == 0 and fmod(t * 1.5 + k + j, 1.0) < 0.7:
 				draw_rect(Rect2(lx, 20.0 + j * 52.0, 3, 2), wall_light.darkened(0.5))
@@ -447,6 +464,8 @@ func _draw_station_walls() -> void:
 
 
 func _station_column(x: float, y0: float, h: float, wu: float, top: bool) -> void:
+	if h < 1.0:
+		return            # sin pared (después de la boca del túnel): no se dibuja ni el borde
 	var step := 4.0
 	var edge_y := y0 + h - 2.0 if top else y0       # borde que da al túnel
 	draw_rect(Rect2(x, y0, step, h), wall_color)
@@ -512,3 +531,8 @@ func _station_column(x: float, y0: float, h: float, wu: float, top: bool) -> voi
 				draw_rect(Rect2(x, vy, step, 2), deco)
 	# borde del túnel
 	draw_rect(Rect2(x, edge_y, step, 2), wall_light if station_style != "organic" else deco.lightened(0.2))
+
+
+## Posición en pantalla (sobre el eje de avance) de la boca de salida del túnel.
+func exit_u() -> float:
+	return exit_wu - scroll if _horizontal() else scroll - exit_wu
