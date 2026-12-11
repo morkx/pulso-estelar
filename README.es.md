@@ -97,14 +97,6 @@ Cada texto nuevo en pantalla se traduce en `scripts/lang.gd`. Hay tres tipos:
 - **Plantillas:** textos con números, como `"SECTOR DESPEJADO  +%d"`.
 - **Frases:** partes de nombres compuestos (sectores, estaciones, flotas).
 
-## Publicación
-
-- **GitHub Pages:** cada push a `main` ejecuta `.github/workflows/web.yml`. Exporta la versión web (preset `Web`,
-  sin hilos, así que no necesita SharedArrayBuffer), corre la prueba automática y publica en GitHub Pages.
-- **Zip descargable:** la misma ejecución deja la versión web como artefacto `pulso-estelar-web`, listo para itch.io.
-- **itch.io (opcional):** si están configurados el secreto `BUTLER_API_KEY` y la variable `ITCH_GAME`
-  (por ejemplo `usuario/pulso-estelar`), también la sube a itch.io con butler en el canal `html5`.
-
 ## Licencia
 
 Copyright © 2026 Sebastián Valenzuela.

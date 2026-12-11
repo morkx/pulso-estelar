@@ -96,14 +96,6 @@ Add a translation for any new on-screen text in `scripts/lang.gd`. There are thr
 - **Templates:** text with numbers, such as `"SECTOR DESPEJADO  +%d"`.
 - **Phrases:** pieces of compound names (sectors, stations, fleets).
 
-## Publishing
-
-- **GitHub Pages:** every push to `main` runs `.github/workflows/web.yml`. It exports the web build (preset `Web`,
-  no threads, so no SharedArrayBuffer is needed), runs the automated test and deploys to GitHub Pages.
-- **Downloadable zip:** the same run uploads the web build as the `pulso-estelar-web` artifact, ready for itch.io.
-- **itch.io (optional):** if the repository secret `BUTLER_API_KEY` and the variable `ITCH_GAME`
-  (e.g. `user/pulso-estelar`) are set, it is also pushed to itch.io with butler on the `html5` channel.
-
 ## License
 
 Copyright © 2026 Sebastián Valenzuela.
